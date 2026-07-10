@@ -1,5 +1,9 @@
-import { createAgentSessionServices, type AgentSessionServices } from "@earendil-works/pi-coding-agent";
-import { THINKING_LEVELS, type ThinkingLevel } from "./types.js";
+import {
+	createAgentSessionServices,
+	resolveModelScopeWithDiagnostics,
+	type AgentSessionServices,
+} from "@earendil-works/pi-coding-agent";
+import type { ThinkingLevel } from "./types.js";
 
 type PiModel = ReturnType<AgentSessionServices["modelRegistry"]["getAll"]>[number];
 
@@ -39,15 +43,9 @@ export interface ModelListResult {
 		model?: string;
 		thinkingLevel?: ThinkingLevel;
 	};
-	scopedResolution: {
-		approximate: boolean;
-		note?: string;
-	};
-	diagnostics: Array<{ type: string; message: string }>;
+	diagnostics: Array<{ type: string; message: string; pattern?: string }>;
 	models: ListedModel[];
 }
-
-const SCOPED_RESOLUTION_NOTE = "Pi does not currently export stable public helpers for CLI-equivalent model or scoped-model resolution; pi-mesh approximates enabledModels matching against Pi available models.";
 
 function formatModelRef(model: PiModel): string {
 	return `${model.provider}/${model.id}`;
@@ -55,78 +53,6 @@ function formatModelRef(model: PiModel): string {
 
 function modelKey(model: Pick<ListedModel, "provider" | "model">): string {
 	return `${model.provider}\0${model.model}`;
-}
-
-function isThinkingLevel(value: string | undefined): value is ThinkingLevel {
-	return typeof value === "string" && (THINKING_LEVELS as readonly string[]).includes(value);
-}
-
-function stripThinkingSuffix(pattern: string): string {
-	const colonIndex = pattern.lastIndexOf(":");
-	if (colonIndex <= 0) return pattern;
-	return isThinkingLevel(pattern.slice(colonIndex + 1)) ? pattern.slice(0, colonIndex) : pattern;
-}
-
-function hasGlob(pattern: string): boolean {
-	return /[*?[]/.test(pattern);
-}
-
-function globToRegExp(pattern: string): RegExp {
-	let source = "^";
-	for (const char of pattern) {
-		if (char === "*") source += ".*";
-		else if (char === "?") source += ".";
-		else source += char.replace(/[|\\{}()[\]^$+?.]/g, "\\$&");
-	}
-	return new RegExp(`${source}$`, "i");
-}
-
-function isDatedModelId(id: string): boolean {
-	return /\d{4}[-_]\d{2}[-_]\d{2}|\d{8}/.test(id);
-}
-
-function chooseBestModel(matches: PiModel[]): PiModel | undefined {
-	if (matches.length === 0) return undefined;
-	const aliases = matches.filter((model) => !isDatedModelId(model.id));
-	const candidates = aliases.length ? aliases : matches;
-	return [...candidates].sort((a, b) => b.id.localeCompare(a.id))[0];
-}
-
-function findExactScopedModelReferenceMatch(pattern: string, models: PiModel[]): PiModel | undefined {
-	const lower = pattern.toLowerCase();
-	const canonicalMatches = models.filter((model) => formatModelRef(model).toLowerCase() === lower);
-	if (canonicalMatches.length === 1) return canonicalMatches[0];
-	if (canonicalMatches.length > 1) return undefined;
-
-	const slashIndex = pattern.indexOf("/");
-	if (slashIndex !== -1) {
-		const provider = pattern.slice(0, slashIndex).trim().toLowerCase();
-		const modelId = pattern.slice(slashIndex + 1).trim().toLowerCase();
-		if (provider && modelId) {
-			const providerMatches = models.filter((model) => model.provider.toLowerCase() === provider && model.id.toLowerCase() === modelId);
-			if (providerMatches.length === 1) return providerMatches[0];
-			if (providerMatches.length > 1) return undefined;
-		}
-	}
-
-	const idMatches = models.filter((model) => model.id.toLowerCase() === lower);
-	return idMatches.length === 1 ? idMatches[0] : undefined;
-}
-
-function resolveScopedPattern(rawPattern: string, models: PiModel[]): PiModel[] {
-	const pattern = stripThinkingSuffix(rawPattern.trim());
-	if (!pattern) return [];
-	if (hasGlob(pattern)) {
-		const regex = globToRegExp(pattern);
-		return models.filter((model) => regex.test(formatModelRef(model)) || regex.test(model.id));
-	}
-
-	const exact = findExactScopedModelReferenceMatch(pattern, models);
-	if (exact) return [exact];
-
-	const lower = pattern.toLowerCase();
-	const partial = models.filter((model) => model.id.toLowerCase().includes(lower) || Boolean(model.name?.toLowerCase().includes(lower)));
-	return [chooseBestModel(partial)].filter((model): model is PiModel => Boolean(model));
 }
 
 function matchesSearch(model: ListedModel, search: string | undefined): boolean {
@@ -137,7 +63,7 @@ function matchesSearch(model: ListedModel, search: string | undefined): boolean 
 		.some((value) => String(value).toLowerCase().includes(lower));
 }
 
-export function listModelsFromServices(services: ModelListServices, options: ListModelsOptions): ModelListResult {
+export async function listModelsFromServices(services: ModelListServices, options: ListModelsOptions): Promise<ModelListResult> {
 	const allModels = services.modelRegistry.getAll();
 	const availableModels = services.modelRegistry.getAvailable();
 	const availableKeys = new Set(availableModels.map((model) => modelKey({ provider: model.provider, model: model.id })));
@@ -147,8 +73,11 @@ export function listModelsFromServices(services: ModelListServices, options: Lis
 	const defaultThinkingLevel = services.settingsManager.getDefaultThinkingLevel();
 	const scopedMatches = new Map<string, string[]>();
 
+	const diagnostics = [...services.diagnostics];
 	for (const pattern of enabledModelPatterns) {
-		for (const model of resolveScopedPattern(pattern, availableModels)) {
+		const resolved = await resolveModelScopeWithDiagnostics([pattern], services.modelRegistry);
+		diagnostics.push(...resolved.diagnostics);
+		for (const { model } of resolved.scopedModels) {
 			const key = modelKey({ provider: model.provider, model: model.id });
 			scopedMatches.set(key, [...(scopedMatches.get(key) ?? []), pattern]);
 		}
@@ -178,7 +107,6 @@ export function listModelsFromServices(services: ModelListServices, options: Lis
 		.filter((model) => matchesSearch(model, options.search))
 		.sort((a, b) => a.provider.localeCompare(b.provider) || a.model.localeCompare(b.model));
 
-	const diagnostics = [...services.diagnostics];
 	const loadError = services.modelRegistry.getError();
 	if (loadError) diagnostics.push({ type: "warning", message: `errors loading models.json: ${loadError}` });
 	if (options.scopedOnly && enabledModelPatterns.length === 0) {
@@ -195,10 +123,6 @@ export function listModelsFromServices(services: ModelListServices, options: Lis
 		defaultModel: defaultProvider || defaultModel || defaultThinkingLevel
 			? { provider: defaultProvider, model: defaultModel, thinkingLevel: defaultThinkingLevel }
 			: undefined,
-		scopedResolution: {
-			approximate: enabledModelPatterns.length > 0,
-			note: enabledModelPatterns.length > 0 ? SCOPED_RESOLUTION_NOTE : undefined,
-		},
 		diagnostics,
 		models: rows,
 	};
@@ -229,7 +153,6 @@ export function printModelList(result: ModelListResult): void {
 		const prefix = diagnostic.type === "error" ? "Error" : diagnostic.type === "warning" ? "Warning" : "Info";
 		console.error(`${prefix}: ${diagnostic.message}`);
 	}
-	if (result.scopedOnly && result.scopedResolution.note) console.error(`Note: ${result.scopedResolution.note}`);
 	if (!result.models.length) {
 		console.log(result.search ? `No models matching ${JSON.stringify(result.search)}` : "No models found");
 		return;

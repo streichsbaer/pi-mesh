@@ -11,9 +11,10 @@
 
 - When writing PR messages, PR comments, or release notes, use real newlines instead of escaped `\n` sequences.
 
-## Release workflow
+## Project docs
 
-- Follow `docs/release.md` for release preparation and publishing.
+- For normal development, implementation, tests, and local setup, consult `docs/development.md`.
+- For release, version, publish, npm staging, or package verification tasks, consult `docs/release.md`.
 - When publishing a GitHub Release, select the existing version tag, such as `v0.1.6`, instead of targeting `main` directly. The publish workflow should run with `headBranch` equal to the tag name; npm Trusted Publishing can reject provenance when the release event resolves as `main`.
 
 ## Compatibility and implementation style

@@ -1,4 +1,4 @@
-import type { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
+import { resolveCliModel, type createAgentSession, type SessionManager } from "@earendil-works/pi-coding-agent";
 import { THINKING_LEVELS, type ModelSelection, type ThinkingLevel } from "./types.js";
 
 type AgentSessionInstance = Awaited<ReturnType<typeof createAgentSession>>["session"];
@@ -15,6 +15,7 @@ export interface SessionContextSnapshot {
 export interface ResolvedModelSelection {
 	model?: PiModel;
 	thinkingLevel?: ThinkingLevel;
+	warning?: string;
 	explicitModel: boolean;
 	explicitThinking: boolean;
 }
@@ -59,99 +60,41 @@ export function mergeModelSelection(base: ModelSelection | undefined, override: 
 	};
 }
 
-function selectUniqueModel(matches: PiModel[], requested: string): PiModel | undefined {
-	if (matches.length === 0) return undefined;
-	if (matches.length === 1) return matches[0];
-	const examples = matches.slice(0, 8).map(formatModelRef).join(", ");
-	const suffix = matches.length > 8 ? `, ... ${matches.length - 8} more` : "";
-	throw new Error(`Model ${JSON.stringify(requested)} is ambiguous. Use provider/model. Matches: ${examples}${suffix}`);
-}
-
-export function resolveModelRef(modelRegistry: ModelRegistry, requested: string, providerInput: string | undefined): PiModel {
-	const models = modelRegistry.getAll();
-	if (models.length === 0) throw new Error("No models available. Check your Pi installation or models.json.");
-
-	const providerMap = new Map<string, string>();
-	for (const model of models) providerMap.set(model.provider.toLowerCase(), model.provider);
-
-	let provider = providerInput ? providerMap.get(providerInput.toLowerCase()) : undefined;
-	if (providerInput && !provider) {
-		throw new Error(`Unknown provider ${JSON.stringify(providerInput)}. Use \`pi --list-models\` to see available providers/models.`);
-	}
-
-	let pattern = requested;
-	if (provider && requested.toLowerCase().startsWith(`${provider.toLowerCase()}/`)) {
-		pattern = requested.slice(provider.length + 1);
-	}
-
-	if (!provider) {
-		const slashIndex = requested.indexOf("/");
-		if (slashIndex !== -1) {
-			const maybeProvider = requested.slice(0, slashIndex);
-			const canonical = providerMap.get(maybeProvider.toLowerCase());
-			if (canonical) {
-				provider = canonical;
-				pattern = requested.slice(slashIndex + 1);
-			}
-		}
-	}
-
-	const candidates = provider ? models.filter((model) => model.provider === provider) : models;
-	const normalized = pattern.toLowerCase();
-	const exact = selectUniqueModel(
-		candidates.filter((model) => {
-			const id = model.id.toLowerCase();
-			const canonical = formatModelRef(model).toLowerCase();
-			return id === normalized || canonical === requested.toLowerCase();
-		}),
-		requested,
-	);
-	if (exact) return exact;
-
-	const fuzzy = selectUniqueModel(
-		candidates.filter((model) => model.id.toLowerCase().includes(normalized) || model.name?.toLowerCase().includes(normalized)),
-		requested,
-	);
-	if (fuzzy) return fuzzy;
-
-	const display = provider ? `${provider}/${pattern}` : requested;
-	throw new Error(`Model ${JSON.stringify(display)} not found. Use \`pi --list-models\` to see available models.`);
-}
-
 export function resolveRequestedModelSelection(modelRegistry: ModelRegistry, selection: ModelSelection | undefined): ResolvedModelSelection {
 	const provider = selection?.provider?.trim();
 	const modelInput = selection?.model?.trim();
 	if (provider && !modelInput) throw new Error("--provider requires --model.");
 
-	let model: PiModel | undefined;
 	const requestedThinking = selection?.thinkingLevel;
 	if (requestedThinking !== undefined && !isThinkingLevel(String(requestedThinking))) {
 		throw new Error(`Invalid --thinking ${JSON.stringify(requestedThinking)}. Expected: ${THINKING_LEVELS.join(", ")}.`);
 	}
-	let thinkingLevel = requestedThinking;
-	let explicitThinking = thinkingLevel !== undefined;
-	if (modelInput) {
-		try {
-			model = resolveModelRef(modelRegistry, modelInput, provider);
-		} catch (error) {
-			const split = splitModelThinking(modelInput);
-			if (split.thinkingLevel === undefined) throw error;
-			const modelRef = split.modelRef.trim();
-			if (!modelRef) throw new Error("--model requires a non-empty value.");
-			model = resolveModelRef(modelRegistry, modelRef, provider);
-			thinkingLevel = thinkingLevel ?? split.thinkingLevel;
-			explicitThinking = true;
-		}
-		if (!modelRegistry.hasConfiguredAuth(model)) {
-			throw new Error(`No API key/auth configured for ${formatModelRef(model)}.`);
-		}
+	if (!modelInput) {
+		return {
+			explicitModel: false,
+			explicitThinking: requestedThinking !== undefined,
+			thinkingLevel: requestedThinking,
+		};
+	}
+
+	const resolved = resolveCliModel({
+		cliProvider: provider,
+		cliModel: modelInput,
+		cliThinking: requestedThinking,
+		modelRegistry,
+	});
+	if (resolved.error) throw new Error(resolved.error);
+	if (!resolved.model) throw new Error("--model requires a non-empty value.");
+	if (!modelRegistry.hasConfiguredAuth(resolved.model)) {
+		throw new Error(`No API key/auth configured for ${formatModelRef(resolved.model)}.`);
 	}
 
 	return {
-		model,
-		thinkingLevel,
-		explicitModel: modelInput !== undefined,
-		explicitThinking,
+		model: resolved.model,
+		thinkingLevel: requestedThinking ?? resolved.thinkingLevel,
+		warning: resolved.warning,
+		explicitModel: true,
+		explicitThinking: requestedThinking !== undefined || resolved.thinkingLevel !== undefined,
 	};
 }
 

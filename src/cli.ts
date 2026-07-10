@@ -275,7 +275,7 @@ Common options:
   --label <label>      Filter or label a managed session; repeatable
   --json               Print machine-readable output
   --model <ref>        Select a model, optionally as model:thinking
-  --thinking <level>   off, minimal, low, medium, high, or xhigh
+  --thinking <level>   off, minimal, low, medium, high, xhigh, or max
   --all                Intentionally send to every matching session
 
 Notes:
