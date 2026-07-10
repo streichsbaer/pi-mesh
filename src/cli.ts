@@ -9,7 +9,7 @@ import { loadSessionData, loadSessionDataForSession, renderToolLine, resolveSess
 import { createMeshId, deleteManagedSession, filterManagedSessions, findManagedSessionById, findManagedSessions, listManagedSessions, lockPathFor, normalizeLabels, socketPathFor, upsertManagedSession, type SessionSelector } from "./registry.js";
 import { resolveMesh } from "./mesh.js";
 import { withDirectoryLock } from "./lock.js";
-import { mergeModelSelection } from "./model-selection.js";
+import { mergeModelSelection } from "./model-selection-input.js";
 import { THINKING_LEVELS, type DeliveryMode, type ManagedSessionRecord, type MeshPaths, type ModelSelection, type SessionSummary, type ThinkingLevel } from "./types.js";
 
 type OptionValue = string | boolean | Array<string | boolean>;

@@ -1,5 +1,8 @@
 import { resolveCliModel, type createAgentSession, type SessionManager } from "@earendil-works/pi-coding-agent";
 import { THINKING_LEVELS, type ModelSelection, type ThinkingLevel } from "./types.js";
+import { isThinkingLevel } from "./model-selection-input.js";
+
+export { isThinkingLevel, mergeModelSelection, splitModelThinking } from "./model-selection-input.js";
 
 type AgentSessionInstance = Awaited<ReturnType<typeof createAgentSession>>["session"];
 type ModelRegistry = AgentSessionInstance["modelRegistry"];
@@ -20,10 +23,6 @@ export interface ResolvedModelSelection {
 	explicitThinking: boolean;
 }
 
-export function isThinkingLevel(value: string | undefined): value is ThinkingLevel {
-	return typeof value === "string" && (THINKING_LEVELS as readonly string[]).includes(value);
-}
-
 export function hasModelSelection(selection: ModelSelection | undefined): selection is ModelSelection {
 	return Boolean(selection?.provider || selection?.model || selection?.thinkingLevel);
 }
@@ -34,30 +33,6 @@ export function formatModelRef(model: { provider: string; id: string }): string 
 
 export function modelMatches(model: { provider: string; id: string } | undefined, other: { provider: string; id: string }): boolean {
 	return model?.provider === other.provider && model.id === other.id;
-}
-
-export function splitModelThinking(modelRef: string): { modelRef: string; thinkingLevel?: ThinkingLevel } {
-	const colonIndex = modelRef.lastIndexOf(":");
-	if (colonIndex > 0) {
-		const suffix = modelRef.slice(colonIndex + 1);
-		if (isThinkingLevel(suffix)) return { modelRef: modelRef.slice(0, colonIndex), thinkingLevel: suffix };
-	}
-	return { modelRef };
-}
-
-export function modelRefHasThinkingSuffix(modelRef: string | undefined): boolean {
-	return Boolean(modelRef && splitModelThinking(modelRef).thinkingLevel);
-}
-
-export function mergeModelSelection(base: ModelSelection | undefined, override: ModelSelection | undefined): ModelSelection | undefined {
-	if (!base) return override;
-	if (!override) return base;
-	if (!override.model && !override.provider) return { ...base, thinkingLevel: override.thinkingLevel ?? base.thinkingLevel };
-	return {
-		provider: override.provider,
-		model: override.model,
-		thinkingLevel: override.thinkingLevel ?? (modelRefHasThinkingSuffix(override.model) ? undefined : base.thinkingLevel),
-	};
 }
 
 export function resolveRequestedModelSelection(modelRegistry: ModelRegistry, selection: ModelSelection | undefined): ResolvedModelSelection {
