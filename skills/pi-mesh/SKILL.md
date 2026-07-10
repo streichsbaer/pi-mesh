@@ -64,7 +64,7 @@ Delivery modes:
 - `steer`: steer active work when live; for sleeping sessions it behaves like a normal prompt
 - `follow-up`: queue after active work when live; for sleeping sessions it behaves like a normal prompt
 
-Use `--model <provider/model>`, `--provider <name> --model <id>`, or a unique model id to select a model for `spawn`, `run`, `attach`, or `send`. `--model model:thinking` and `--thinking off|minimal|low|medium|high|xhigh` are supported; explicit `--thinking` wins. Model choices are stored in the Pi session history.
+Use `--model <provider/model>`, `--provider <name> --model <id>`, or a model id/fuzzy match to select a model for `spawn`, `run`, `attach`, or `send`. Use the canonical `provider/model` form when the exact provider matters. `--model model:thinking` and `--thinking off|minimal|low|medium|high|xhigh|max` are supported; explicit `--thinking` wins. Model choices are stored in the Pi session history.
 
 Use `--json` when another agent or script needs the result. Use `--all` only when intentionally broadcasting to every matching session.
 

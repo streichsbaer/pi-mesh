@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { listModelsFromServices, printModelList, type ModelListServices } from "../src/model-list.js";
+import { describe, expect, it } from "vitest";
+import { listModelsFromServices, type ModelListServices } from "../src/model-list.js";
 
 type TestModel = {
 	provider: string;
@@ -38,7 +38,7 @@ function services(options: {
 	enabledModels?: string[];
 	defaultProvider?: string;
 	defaultModel?: string;
-	defaultThinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+	defaultThinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 	loadError?: string;
 } = {}): ModelListServices {
 	const availableRefs = new Set(options.availableRefs ?? [
@@ -65,13 +65,9 @@ function services(options: {
 	} as never;
 }
 
-afterEach(() => {
-	vi.restoreAllMocks();
-});
-
 describe("model list", () => {
-	it("lists only available models by default", () => {
-		const result = listModelsFromServices(services(), { cwd: "/tmp/pi-mesh-test" });
+	it("lists only available models by default", async () => {
+		const result = await listModelsFromServices(services(), { cwd: "/tmp/pi-mesh-test" });
 
 		expect(result.models.map((item) => item.ref)).toEqual([
 			"anthropic/claude-sonnet-4-5",
@@ -82,15 +78,15 @@ describe("model list", () => {
 		expect(result.models.every((item) => item.available)).toBe(true);
 	});
 
-	it("includes unavailable known models with --all", () => {
-		const result = listModelsFromServices(services(), { cwd: "/tmp/pi-mesh-test", includeAll: true });
+	it("includes unavailable known models with --all", async () => {
+		const result = await listModelsFromServices(services(), { cwd: "/tmp/pi-mesh-test", includeAll: true });
 
 		expect(result.models.map((item) => item.ref)).toContain("openrouter/deepseek/deepseek-v4-pro");
 		expect(result.models.find((item) => item.ref === "openrouter/deepseek/deepseek-v4-pro")?.available).toBe(false);
 	});
 
-	it("marks canonical scoped exact matches before slash-containing model ids", () => {
-		const result = listModelsFromServices(
+	it("marks canonical scoped exact matches before slash-containing model ids", async () => {
+		const result = await listModelsFromServices(
 			services({
 				enabledModels: ["deepseek/deepseek-v4-pro", "google/gemini-3.5-flash"],
 			}),
@@ -103,8 +99,8 @@ describe("model list", () => {
 		expect(result.models.find((item) => item.ref === "openrouter/google/gemini-3.5-flash")?.scoped).toBe(false);
 	});
 
-	it("resolves scoped patterns against available models", () => {
-		const result = listModelsFromServices(
+	it("resolves scoped patterns against available models", async () => {
+		const result = await listModelsFromServices(
 			services({
 				availableRefs: ["openai-codex/gpt-5.4-mini"],
 				enabledModels: ["deepseek/deepseek-v4-pro"],
@@ -116,8 +112,8 @@ describe("model list", () => {
 		expect(result.models.find((item) => item.ref === "deepseek/deepseek-v4-pro")?.scoped).toBe(false);
 	});
 
-	it("supports --scoped filtering, glob patterns, and thinking suffixes", () => {
-		const result = listModelsFromServices(
+	it("supports --scoped filtering, glob patterns, and thinking suffixes", async () => {
+		const result = await listModelsFromServices(
 			services({ enabledModels: ["anthropic/*sonnet*:high", "openai-codex/gpt-5.4-mini"] }),
 			{ cwd: "/tmp/pi-mesh-test", scopedOnly: true },
 		);
@@ -126,12 +122,23 @@ describe("model list", () => {
 			"anthropic/claude-sonnet-4-5",
 			"openai-codex/gpt-5.4-mini",
 		]);
-		expect(result.scopedResolution.approximate).toBe(true);
-		expect(result.scopedResolution.note).toContain("approximates enabledModels");
 	});
 
-	it("filters search text and reports defaults and diagnostics", () => {
-		const result = listModelsFromServices(
+	it("reports scoped model diagnostics from Pi", async () => {
+		const result = await listModelsFromServices(
+			services({ enabledModels: ["missing-model"] }),
+			{ cwd: "/tmp/pi-mesh-test", scopedOnly: true },
+		);
+
+		expect(result.diagnostics).toContainEqual({
+			type: "warning",
+			message: 'No models match pattern "missing-model"',
+			pattern: "missing-model",
+		});
+	});
+
+	it("filters search text and reports defaults and diagnostics", async () => {
+		const result = await listModelsFromServices(
 			services({
 				defaultProvider: "openai-codex",
 				defaultModel: "gpt-5.4-mini",
@@ -147,19 +154,4 @@ describe("model list", () => {
 		expect(result.diagnostics).toContainEqual({ type: "warning", message: "errors loading models.json: bad models.json" });
 	});
 
-	it("prints the approximation note only for scoped text output", () => {
-		const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-		const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-		const result = listModelsFromServices(
-			services({ enabledModels: ["openai-codex/gpt-5.4-mini"] }),
-			{ cwd: "/tmp/pi-mesh-test" },
-		);
-
-		printModelList(result);
-		expect(error).not.toHaveBeenCalledWith(expect.stringContaining("approximates enabledModels"));
-
-		printModelList({ ...result, scopedOnly: true });
-		expect(error).toHaveBeenCalledWith(expect.stringContaining("approximates enabledModels"));
-		expect(log).toHaveBeenCalled();
-	});
 });

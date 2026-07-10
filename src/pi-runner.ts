@@ -88,6 +88,7 @@ export async function validateModelSelection(options: { cwd: string; modelSelect
 	if (!hasModelSelection(options.modelSelection)) return undefined;
 	const services = await createAgentSessionServices({ cwd: options.cwd });
 	const resolved = resolveRequestedModelSelection(services.modelRegistry, options.modelSelection);
+	if (resolved.warning) console.error(`Warning: ${resolved.warning}`);
 	return {
 		provider: resolved.model?.provider,
 		model: resolved.model?.id,

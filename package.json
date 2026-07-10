@@ -1,6 +1,6 @@
 {
 	"name": "@streichsbaer/pi-mesh",
-	"version": "0.1.7",
+	"version": "0.1.8",
 	"description": "CLI and skill for coordinating Pi sessions through a local file/socket mesh",
 	"type": "module",
 	"packageManager": "npm@11.17.0",
@@ -33,7 +33,7 @@
 		"prepublishOnly": "npm run clean && npm run ci"
 	},
 	"dependencies": {
-		"@earendil-works/pi-coding-agent": "^0.80.2"
+		"@earendil-works/pi-coding-agent": "^0.80.6"
 	},
 	"devDependencies": {
 		"@types/node": "^22.19.0",

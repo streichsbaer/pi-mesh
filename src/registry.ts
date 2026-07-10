@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { ManagedSessionRecord, MeshPaths } from "./types.js";
@@ -36,7 +37,7 @@ export function normalizeLabels(labels: Array<string | undefined>): string[] {
 export function createMeshId(input: { folder: string; sessionFile?: string; rawSessionId?: string }): string {
 	const stableSource = input.rawSessionId || input.sessionFile;
 	if (stableSource) return `session-${stableId(stableSource, 12)}`;
-	return `session-${stableId(`${input.folder}:${Date.now()}:${Math.random()}`, 12)}`;
+	return `session-${stableId(`${input.folder}:${randomUUID()}`, 12)}`;
 }
 
 async function appendRegistryEvent(mesh: MeshPaths, event: RegistryEvent): Promise<void> {

@@ -98,6 +98,15 @@ describe("model selection", () => {
 		expect(resolved.thinkingLevel).toBe("low");
 	});
 
+	it("supports Pi's max thinking level", () => {
+		const resolved = resolveRequestedModelSelection(registry(MODELS), {
+			model: "openai-codex/gpt-5.4-mini:max",
+		});
+
+		expect(resolved.thinkingLevel).toBe("max");
+		expect(resolved.explicitThinking).toBe(true);
+	});
+
 	it("rejects invalid thinking levels", () => {
 		expect(() =>
 			resolveRequestedModelSelection(registry(MODELS), {
@@ -106,8 +115,26 @@ describe("model selection", () => {
 		).toThrow('Invalid --thinking "turbo"');
 	});
 
-	it("rejects ambiguous fuzzy model references", () => {
-		expect(() => resolveRequestedModelSelection(registry(MODELS), { model: "mini" })).toThrow("is ambiguous");
+	it("uses Pi CLI fuzzy model resolution", () => {
+		const resolved = resolveRequestedModelSelection(registry(MODELS), { model: "mini" });
+
+		expect(resolved.model?.provider).toBe("openrouter");
+		expect(resolved.model?.id).toBe("openai/gpt-5.4-mini");
+	});
+
+	it("rejects unresolved bare model references", () => {
+		expect(() => resolveRequestedModelSelection(registry(MODELS), { model: "definitely-missing" }))
+			.toThrow('Model "definitely-missing" not found');
+	});
+
+	it("returns Pi warnings for custom model ids", () => {
+		const resolved = resolveRequestedModelSelection(
+			registry(MODELS, [...MODELS.map(formatModelRef), "openai-codex/custom-preview"]),
+			{ provider: "openai-codex", model: "custom-preview" },
+		);
+
+		expect(resolved.model?.id).toBe("custom-preview");
+		expect(resolved.warning).toContain("Using custom model id");
 	});
 
 	it("rejects unauthenticated selected models", () => {

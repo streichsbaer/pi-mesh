@@ -61,6 +61,14 @@ describe("registry", () => {
 		expect(createMeshId({ folder: "/tmp/project", sessionFile: "/tmp/session.jsonl" })).toMatch(/^session-[a-f0-9]{12}$/);
 	});
 
+	it("creates unique mesh ids with secure randomness when no session identity exists", () => {
+		const first = createMeshId({ folder: "/tmp/project" });
+		const second = createMeshId({ folder: "/tmp/project" });
+
+		expect(first).toMatch(/^session-[a-f0-9]{12}$/);
+		expect(second).not.toBe(first);
+	});
+
 	it("appends upserts and resolves the latest record by multiple identifiers", async () => {
 		const mesh = await tempMesh();
 		await upsertManagedSession(mesh, record("worker", { status: "offline" }));

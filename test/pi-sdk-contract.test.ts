@@ -8,6 +8,8 @@ import {
 	createAgentSessionServices,
 	getAgentDir,
 	InteractiveMode,
+	resolveCliModel,
+	resolveModelScopeWithDiagnostics,
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
 
@@ -38,6 +40,8 @@ describe("Pi SDK contract", () => {
 		expect(typeof createAgentSessionRuntime).toBe("function");
 		expect(typeof getAgentDir).toBe("function");
 		expect(typeof InteractiveMode).toBe("function");
+		expect(typeof resolveCliModel).toBe("function");
+		expect(typeof resolveModelScopeWithDiagnostics).toBe("function");
 		expect(typeof SessionManager.create).toBe("function");
 		expect(typeof SessionManager.open).toBe("function");
 	});
