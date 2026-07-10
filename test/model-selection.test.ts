@@ -122,6 +122,11 @@ describe("model selection", () => {
 		expect(resolved.model?.id).toBe("openai/gpt-5.4-mini");
 	});
 
+	it("rejects unresolved bare model references", () => {
+		expect(() => resolveRequestedModelSelection(registry(MODELS), { model: "definitely-missing" }))
+			.toThrow('Model "definitely-missing" not found');
+	});
+
 	it("returns Pi warnings for custom model ids", () => {
 		const resolved = resolveRequestedModelSelection(
 			registry(MODELS, [...MODELS.map(formatModelRef), "openai-codex/custom-preview"]),
