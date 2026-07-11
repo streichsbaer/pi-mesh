@@ -91,6 +91,8 @@ try {
 		"e2e-live",
 		"--folder",
 		ctx.folder,
+		"--label",
+		"e2e-self-broadcast",
 		"--model",
 		ctx.model,
 		"--thinking",
@@ -99,7 +101,8 @@ try {
 	started.push({ handle: live, label: "e2e-live run" });
 
 	const liveRecord = await waitForLiveManagedSession(ctx, "e2e-live", 90_000);
-	const livePrompt = "Reply with one short sentence containing PI_MESH_E2E_LIVE_OK.";
+	const selfBroadcastCommand = `${JSON.stringify(process.execPath)} ${JSON.stringify(cliPath)} send --label e2e-self-broadcast --broadcast --message ${JSON.stringify("This message must be skipped for the issuing session.")} --json`;
+	const livePrompt = `Use the bash tool to run this exact command: ${selfBroadcastCommand}\nVerify its JSON output has excludedCurrentSession equal to ${JSON.stringify(liveRecord.meshId)} and an empty results array. Then reply with one short sentence containing PI_MESH_E2E_LIVE_OK.`;
 	const liveSend = parseJson(await runCli(ctx, ["send", liveRecord.meshId, livePrompt, "--json"], { timeoutMs: 240_000 }));
 	assert(liveSend.ok === true, "live send did not report ok=true");
 	assert(liveSend.results?.[0]?.delivery === "live", `expected live delivery, got ${liveSend.results?.[0]?.delivery}\nPTY output:\n${live.output()}`);

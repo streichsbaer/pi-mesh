@@ -42,6 +42,7 @@ export async function cmdSpawn(parsed: ParsedArgs): Promise<void> {
 		record = await upsertManagedSession(mesh, { ...record, socketPath, status: "starting", kind: "interactive" });
 		await runInteractive({
 			cwd: folder,
+			meshId: record.meshId,
 			sessionFile: record.sessionFile,
 			name,
 			initialMessage: prompt || undefined,
@@ -71,7 +72,7 @@ export async function cmdSpawn(parsed: ParsedArgs): Promise<void> {
 
 	if (prompt) {
 		await upsertManagedSession(mesh, { ...record, status: "busy" });
-		const result = await runHeadlessTurn({ cwd: folder, sessionFile: record.sessionFile, message: prompt, delivery: "prompt", stream: getBool(parsed, "stream"), modelSelection });
+		const result = await runHeadlessTurn({ cwd: folder, meshId: record.meshId, sessionFile: record.sessionFile, message: prompt, delivery: "prompt", stream: getBool(parsed, "stream"), modelSelection });
 		record = await upsertManagedSession(mesh, {
 			...record,
 			sessionFile: result.sessionFile || record.sessionFile,
@@ -131,6 +132,7 @@ export async function cmdRun(parsed: ParsedArgs): Promise<void> {
 	const { runInteractive } = await import("../../pi-runner.js");
 	await runInteractive({
 		cwd: runFolder,
+		meshId,
 		sessionFile: record?.sessionFile,
 		name,
 		initialMessage: prompt || undefined,
@@ -204,6 +206,7 @@ export async function cmdAttach(parsed: ParsedArgs): Promise<void> {
 	const { runInteractive } = await import("../../pi-runner.js");
 	await runInteractive({
 		cwd: folder,
+		meshId,
 		sessionFile: record?.sessionFile || resolved.sessionFile,
 		name,
 		socketPath,

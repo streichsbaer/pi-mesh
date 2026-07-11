@@ -32,13 +32,14 @@ function meshFor(home: string): MeshPaths {
 	};
 }
 
-async function runCli(home: string, args: string[], options: { expectFailure?: boolean } = {}) {
+async function runCli(home: string, args: string[], options: { expectFailure?: boolean; env?: NodeJS.ProcessEnv } = {}) {
 	const child = spawn(process.execPath, [tsxCli, sourceCli, ...args], {
 		cwd: repoRoot,
 		env: {
 			...process.env,
 			HOME: home,
 			PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"),
+			...options.env,
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -457,6 +458,23 @@ describe("sessions CLI", () => {
 		const emptySelector = await runCli(home, ["send", "--label", " ", "--broadcast", "--message", "report"], { expectFailure: true });
 		expect(emptySelector.exitCode).toBe(2);
 		expect(emptySelector.stderr).toContain("--label requires a non-empty value");
+	}, CLI_TEST_TIMEOUT_MS);
+
+	it("excludes the current session from broadcasts and rejects direct self-sends", async () => {
+		const home = await makeTempDir("pi-mesh-cli-home-");
+		const folderRoot = await realpath(await makeTempDir("pi-mesh-cli-folder-"));
+		const mesh = meshFor(home);
+		await upsertManagedSession(mesh, managedRecord(folderRoot, path.join(folderRoot, "managed.jsonl")));
+		const env = { PI_MESH_CURRENT_SESSION_ID: "managed-worker" };
+
+		const broadcast = await runCli(home, ["send", "--label", "dev", "--broadcast", "--message", "hello", "--json"], { env });
+		const payload = JSON.parse(broadcast.stdout);
+		expect(payload.results).toEqual([]);
+		expect(payload.excludedCurrentSession).toBe("managed-worker");
+
+		const direct = await runCli(home, ["send", "managed-worker", "hello"], { expectFailure: true, env });
+		expect(direct.exitCode).toBe(2);
+		expect(direct.stderr).toContain("Cannot send to the current session managed-worker");
 	}, CLI_TEST_TIMEOUT_MS);
 
 	it("reports the canonical managed ID for alternate managed references", async () => {

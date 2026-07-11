@@ -1,4 +1,5 @@
 import { promises as fs } from "node:fs";
+import { getCurrentManagedSessionId } from "../../current-session.js";
 import { exists } from "../../utils.js";
 import { resolveExactSessionSpec } from "../../pi-session-parser.js";
 import { filterManagedSessions, lockPathFor, upsertManagedSession } from "../../registry.js";
@@ -57,6 +58,7 @@ async function deliverToManagedSession(
 		try {
 			const result = await runHeadlessTurn({
 				cwd: managed.folder,
+				meshId: managed.meshId,
 				sessionFile: managed.sessionFile,
 				message,
 				delivery: "prompt",
@@ -110,10 +112,15 @@ export async function cmdSend(parsed: ParsedArgs): Promise<void> {
 	const rawModelSelection = getModelSelection(parsed);
 	const mesh = await getMesh();
 	const managedSessions = await refreshStaleManagedSessions(mesh);
+	const currentSessionId = getCurrentManagedSessionId();
+	let excludedCurrentSession = false;
 	let matches: ManagedSessionRecord[];
 	if (sessionId) {
 		const exact = findManagedById(managedSessions, sessionId);
 		if (exact) {
+			if (exact.meshId === currentSessionId) {
+				throw new UsageError(`Cannot send to the current session ${exact.meshId}; target another managed session.`);
+			}
 			matches = [exact];
 		} else {
 			const alternateReference = findManagedByReference(managedSessions, sessionId);
@@ -131,6 +138,10 @@ export async function cmdSend(parsed: ParsedArgs): Promise<void> {
 	} else {
 		matches = filterManagedSessions(managedSessions, selector);
 		if (!matches.length) throw new SessionNotFoundError("No managed sessions match the broadcast selectors.");
+		if (currentSessionId && matches.some((record) => record.meshId === currentSessionId)) {
+			excludedCurrentSession = true;
+			matches = matches.filter((record) => record.meshId !== currentSessionId);
+		}
 	}
 
 	const results = [];
@@ -138,9 +149,15 @@ export async function cmdSend(parsed: ParsedArgs): Promise<void> {
 		results.push(await deliverToManagedSession(mesh, managed, message, getDelivery(parsed), rawModelSelection, getBool(parsed, "stream")));
 	}
 	if (getBool(parsed, "json")) {
-		console.log(JSON.stringify({ ok: true, results, sessions: results.map((result) => result.session) }, null, 2));
+		console.log(JSON.stringify({
+			ok: true,
+			results,
+			sessions: results.map((result) => result.session),
+			excludedCurrentSession: excludedCurrentSession ? currentSessionId : undefined,
+		}, null, 2));
 		return;
 	}
+	if (excludedCurrentSession) console.log(`Skipped current session ${currentSessionId}.`);
 	for (const result of results) {
 		if (result.delivery === "live") console.log(`Sent to live session ${result.session.meshId}`);
 		else console.log(`Woke session ${result.session.meshId}, delivered message, and shut it down.`);
