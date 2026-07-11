@@ -126,7 +126,7 @@ Selector-based sends are broadcasts and require both `--broadcast` and `--messag
 pi-mesh send --label pi-mesh-development --broadcast --message "Report current status"
 ```
 
-Never add `--broadcast` merely to resolve ambiguity. Broadcast only when the user explicitly asks to message every matching session.
+When a managed session issues a broadcast, pi-mesh automatically excludes that current session and sends only to the other matches. A direct send targeting the current session is rejected. Never add `--broadcast` merely to resolve ambiguity. Broadcast only when the user explicitly asks to message every matching session.
 
 Use `--model <provider/model>`, `--provider <name> --model <id>`, or a model id/fuzzy match to select a model for `spawn`, `run`, `attach`, or `send`. Use canonical `provider/model` when the exact provider matters. `--model model:thinking` and `--thinking off|minimal|low|medium|high|xhigh|max` are supported; explicit `--thinking` wins.
 

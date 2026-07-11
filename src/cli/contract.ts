@@ -24,7 +24,7 @@ export interface CliCommandDefinition {
 
 export const CLI_OPTIONS: Record<string, CliOptionDefinition> = {
 	"attach": { kind: "boolean", description: "Open the spawned session in an interactive Pi TUI" },
-	"broadcast": { kind: "boolean", description: "Broadcast to every matching managed session" },
+	"broadcast": { kind: "boolean", description: "Broadcast to matching managed sessions, excluding the current session" },
 	"delete-file": { kind: "boolean", description: "Also delete the underlying Pi JSONL session file" },
 	"delivery": { kind: "value", value: "mode", description: `Delivery mode: ${DELIVERY_MODES.join(", ")}` },
 	"folder": { kind: "value", value: "dir", description: "Filter sessions or select the working folder" },

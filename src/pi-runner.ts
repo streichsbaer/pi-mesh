@@ -10,6 +10,7 @@ import {
 	InteractiveMode,
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
+import { withCurrentManagedSession } from "./current-session.js";
 import {
 	getSessionContextSnapshot,
 	hasModelSelection,
@@ -26,6 +27,7 @@ export { sendToLiveSocket } from "./live-socket.js";
 
 interface RunHeadlessTurnOptions {
 	cwd: string;
+	meshId?: string;
 	sessionFile?: string;
 	message: string;
 	delivery?: DeliveryMode;
@@ -35,6 +37,7 @@ interface RunHeadlessTurnOptions {
 
 interface RunInteractiveOptions {
 	cwd: string;
+	meshId?: string;
 	sessionFile?: string;
 	name?: string;
 	initialMessage?: string;
@@ -170,8 +173,10 @@ export async function runHeadlessTurn(options: RunHeadlessTurnOptions): Promise<
 			});
 		}
 
-		await deliverToSession(session, options.message, options.delivery ?? "auto");
-		await session.agent.waitForIdle();
+		await withCurrentManagedSession(options.meshId, async () => {
+			await deliverToSession(session, options.message, options.delivery ?? "auto");
+			await session.agent.waitForIdle();
+		});
 		if (options.stream) process.stdout.write("\n");
 		return { sessionFile: session.sessionFile, rawSessionId: session.sessionId };
 	} finally {
@@ -227,7 +232,7 @@ export async function runInteractive(options: RunInteractiveOptions): Promise<vo
 			initialImages: [],
 			initialMessages: [],
 		});
-		await mode.run();
+		await withCurrentManagedSession(options.meshId, () => mode.run());
 	} finally {
 		unsubscribeMaterialized?.();
 		await options.onStatus?.("offline");

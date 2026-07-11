@@ -51,7 +51,8 @@ pi-mesh state <session-id-or-path>
 pi-mesh spawn --name worker-api --folder ./api --label pi-mesh-development --model anthropic/claude-sonnet-4-5 --prompt "Inspect the auth tests"
 pi-mesh send <managed-session-id> "Fix the failing auth test" --stream
 
-# Broadcast intentionally to every matching session.
+# Broadcast intentionally to every other matching session.
+# When run from a managed session, that current session is automatically excluded.
 pi-mesh send --label pi-mesh-development --broadcast --message "Please report status."
 
 # Change model or thinking level for a turn.
@@ -63,7 +64,7 @@ pi-mesh run --name coordinator --folder . --label pi-mesh-development
 pi-mesh attach /path/to/session.jsonl --name existing-session
 ```
 
-Names and labels are not unique. Discover sessions with filters, then use the returned stable session ID for state, transcript, send, and delete operations. Selector-based sends require `--broadcast --message <text>`.
+Names and labels are not unique. Discover sessions with filters, then use the returned stable session ID for state, transcript, send, and delete operations. Selector-based sends require `--broadcast --message <text>`. A broadcast issued from a managed session excludes that current session and targets only the other matches; a direct send to the current session is rejected.
 
 ## Programmatic discovery
 
