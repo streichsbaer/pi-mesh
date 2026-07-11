@@ -14,6 +14,21 @@ Run the CLI directly from source:
 npm run dev -- sessions list
 ```
 
+## Safe CLI verification
+
+Never run mutating verification commands against your normal `HOME` or Pi agent directory. Commands such as `spawn`, `attach`, `delete`, and especially `send --broadcast` can affect real sessions even when the test label or name looks harmless.
+
+Use an isolated home for non-credentialed smoke tests:
+
+```bash
+tmp="$(mktemp -d)"
+HOME="$tmp/home" \
+PI_CODING_AGENT_DIR="$tmp/home/.pi/agent" \
+  npm run dev -- sessions list
+```
+
+Use the real E2E suites below for credentialed mutation tests. They copy authentication into an isolated temporary agent directory and never use the developer's live pi-mesh registry.
+
 ## Checks
 
 Use the full local CI command before publishing changes:

@@ -98,9 +98,9 @@ try {
 	], "e2e-live run");
 	started.push({ handle: live, label: "e2e-live run" });
 
-	await waitForLiveManagedSession(ctx, "e2e-live", 90_000);
+	const liveRecord = await waitForLiveManagedSession(ctx, "e2e-live", 90_000);
 	const livePrompt = "Reply with one short sentence containing PI_MESH_E2E_LIVE_OK.";
-	const liveSend = parseJson(await runCli(ctx, ["send", "e2e-live", livePrompt, "--json"], { timeoutMs: 240_000 }));
+	const liveSend = parseJson(await runCli(ctx, ["send", liveRecord.meshId, livePrompt, "--json"], { timeoutMs: 240_000 }));
 	assert(liveSend.ok === true, "live send did not report ok=true");
 	assert(liveSend.results?.[0]?.delivery === "live", `expected live delivery, got ${liveSend.results?.[0]?.delivery}\nPTY output:\n${live.output()}`);
 	await waitForAssistantTurn(ctx, "e2e-live", "PI_MESH_E2E_LIVE_OK", "PI_MESH_E2E_LIVE_OK", 90_000);
@@ -132,10 +132,10 @@ try {
 		"e2e-att",
 	], "e2e-att attach");
 	started.push({ handle: attached, label: "e2e-att attach" });
-	await waitForLiveManagedSession(ctx, "e2e-att", 90_000);
+	const attachedRecord = await waitForLiveManagedSession(ctx, "e2e-att", 90_000);
 
 	const attachPrompt = "Reply with one short sentence containing PI_MESH_E2E_ATTACHED_OK.";
-	const attachSend = parseJson(await runCli(ctx, ["send", "e2e-att", attachPrompt, "--json"], { timeoutMs: 240_000 }));
+	const attachSend = parseJson(await runCli(ctx, ["send", attachedRecord.meshId, attachPrompt, "--json"], { timeoutMs: 240_000 }));
 	assert(attachSend.ok === true, "attached send did not report ok=true");
 	assert(attachSend.results?.[0]?.delivery === "live", `expected live delivery for attached session, got ${attachSend.results?.[0]?.delivery}\nPTY output:\n${attached.output()}`);
 	await waitForAssistantTurn(ctx, "e2e-att", "PI_MESH_E2E_ATTACHED_OK", "PI_MESH_E2E_ATTACHED_OK", 90_000);

@@ -12,7 +12,7 @@ export type ModelListServices = Pick<AgentSessionServices, "cwd" | "diagnostics"
 export interface ListModelsOptions {
 	cwd: string;
 	search?: string;
-	includeAll?: boolean;
+	includeUnauthenticated?: boolean;
 	scopedOnly?: boolean;
 }
 
@@ -35,7 +35,7 @@ export interface ModelListResult {
 	ok: true;
 	folder: string;
 	search?: string;
-	includeAll: boolean;
+	includeUnauthenticated: boolean;
 	scopedOnly: boolean;
 	enabledModelPatterns: string[];
 	defaultModel?: {
@@ -83,7 +83,7 @@ export async function listModelsFromServices(services: ModelListServices, option
 		}
 	}
 
-	const sourceModels = options.includeAll ? allModels : availableModels;
+	const sourceModels = options.includeUnauthenticated ? allModels : availableModels;
 	const rows = sourceModels
 		.map<ListedModel>((model) => {
 			const key = modelKey({ provider: model.provider, model: model.id });
@@ -117,7 +117,7 @@ export async function listModelsFromServices(services: ModelListServices, option
 		ok: true,
 		folder: services.cwd,
 		search: options.search,
-		includeAll: Boolean(options.includeAll),
+		includeUnauthenticated: Boolean(options.includeUnauthenticated),
 		scopedOnly: Boolean(options.scopedOnly),
 		enabledModelPatterns,
 		defaultModel: defaultProvider || defaultModel || defaultThinkingLevel

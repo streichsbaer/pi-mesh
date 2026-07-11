@@ -1,0 +1,2 @@
+export const DEFAULT_SESSION_SEARCH_LIMIT = 25;
+export const DEFAULT_TRANSCRIPT_TURNS = 3;

@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	createMeshId,
-	findManagedSession,
+	findManagedSessionById,
 	listManagedSessions,
 	lockPathFor,
 	normalizeMeshId,
@@ -69,7 +69,7 @@ describe("registry", () => {
 		expect(second).not.toBe(first);
 	});
 
-	it("appends upserts and resolves the latest record by multiple identifiers", async () => {
+	it("appends upserts and resolves the latest record by exact managed ID", async () => {
 		const mesh = await tempMesh();
 		await upsertManagedSession(mesh, record("worker", { status: "offline" }));
 		const latest = await upsertManagedSession(mesh, record("worker", { status: "running", socketPath: "/tmp/worker.sock" }));
@@ -80,10 +80,8 @@ describe("registry", () => {
 		expect(sessions.map((item) => item.meshId).sort()).toEqual(["other", "worker"]);
 		expect(sessions.find((item) => item.meshId === "worker")).toMatchObject({ meshId: "worker", status: "running", socketPath: "/tmp/worker.sock" });
 
-		await expect(findManagedSession(mesh, "worker")).resolves.toMatchObject(latest);
-		await expect(findManagedSession(mesh, "Worker")).resolves.toMatchObject(latest);
-		await expect(findManagedSession(mesh, latest.sessionFile)).resolves.toMatchObject(latest);
-		await expect(findManagedSession(mesh, latest.rawSessionId!)).resolves.toMatchObject(latest);
+		await expect(findManagedSessionById(mesh, "worker")).resolves.toMatchObject(latest);
+		await expect(findManagedSessionById(mesh, "Worker")).resolves.toBeUndefined();
 	});
 
 	it("coalesces records that point at the same underlying session", async () => {

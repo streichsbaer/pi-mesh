@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { isProcessAlive } from "./utils.js";
 
 export interface LockOptions {
 	staleMs?: number;
@@ -20,16 +21,6 @@ const DEFAULT_HEARTBEAT_MS = 5_000;
 
 function sleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function isProcessAlive(pid: number | undefined): boolean {
-	if (!pid || pid <= 0) return false;
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		return (error as NodeJS.ErrnoException).code === "EPERM";
-	}
 }
 
 async function readOwner(lockDir: string): Promise<LockOwner | null> {
