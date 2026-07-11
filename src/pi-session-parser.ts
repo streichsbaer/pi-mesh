@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { DEFAULT_SESSION_SEARCH_LIMIT } from "./defaults.js";
 import type {
 	AgentMessageLike,
 	ContentPartLike,
@@ -44,6 +45,9 @@ export interface SessionSearchOptions {
 	limit?: number;
 	sessionRoot?: string;
 	registryRoots?: string[];
+	folder?: string;
+	excludePaths?: readonly string[];
+	excludeRawSessionIds?: readonly string[];
 }
 
 export interface TimeWindow {
@@ -198,10 +202,18 @@ async function findSessionFilesByRawId(rawSessionId: string, sessionRoot = DEFAU
 		.map((item) => item.file);
 }
 
+async function canonicalPath(value: string): Promise<string> {
+	const resolved = path.resolve(value);
+	return fs.realpath(resolved).catch(() => resolved);
+}
+
 export async function searchSessions(options: SessionSearchOptions = {}): Promise<SessionSummary[]> {
 	const query = options.query || "";
-	const limit = Math.max(1, Math.min(500, options.limit ?? 25));
+	const limit = Math.max(1, Math.min(500, options.limit ?? DEFAULT_SESSION_SEARCH_LIMIT));
 	const hints = await loadRegistryHints(options.registryRoots);
+	const folder = options.folder ? await canonicalPath(options.folder) : undefined;
+	const excludePaths = new Set(await Promise.all((options.excludePaths ?? []).map(canonicalPath)));
+	const excludeRawSessionIds = new Set(options.excludeRawSessionIds ?? []);
 	const files = await walkFiles(options.sessionRoot || DEFAULT_SESSION_ROOT, (file) => file.endsWith(".jsonl"));
 	const ranked = await Promise.all(files.map(async (file) => ({ file, stat: await fs.stat(file).catch(() => null) })));
 	const sorted = ranked
@@ -210,17 +222,20 @@ export async function searchSessions(options: SessionSearchOptions = {}): Promis
 
 	const out: SessionSummary[] = [];
 	for (const item of sorted) {
+		if (excludePaths.size && excludePaths.has(await canonicalPath(item.file))) continue;
 		const parsed = await parseSessionSummary(item.file, hints);
 		if (!parsed || !matchesSessionSummary(parsed, query)) continue;
+		if (excludeRawSessionIds.has(parsed.rawSessionId)) continue;
+		if (folder && (!parsed.cwd || await canonicalPath(parsed.cwd) !== folder)) continue;
 		out.push(parsed);
 		if (out.length >= limit) break;
 	}
 	return out;
 }
 
-export async function resolveSessionSpec(spec: string, options: SessionSearchOptions = {}): Promise<SessionSummary> {
+export async function resolveExactSessionSpec(spec: string, options: SessionSearchOptions = {}): Promise<SessionSummary> {
 	const query = spec.trim();
-	if (!query) throw new Error("session spec is required");
+	if (!query) throw new Error("session ID or path is required");
 
 	const directPath = path.resolve(query);
 	if ((query.endsWith(".jsonl") || query.includes(path.sep)) && (await exists(directPath))) {
@@ -247,29 +262,7 @@ export async function resolveSessionSpec(spec: string, options: SessionSearchOpt
 		}
 	}
 
-	const matches = await searchSessions({ ...options, query, limit: 20 });
-	const exactRaw = matches.find((item) => item.rawSessionId === query);
-	if (exactRaw) return exactRaw;
-	const exactDashboard = matches.find((item) => item.dashboardSessionId === query);
-	if (exactDashboard) return exactDashboard;
-
-	if (!matches.length) throw new Error(`No Pi session found for ${JSON.stringify(query)}`);
-	if (matches.length > 1) {
-		const shortlist = matches.slice(0, 10).map((item) => ({
-			path: item.path,
-			rawSessionId: item.rawSessionId,
-			dashboardSessionId: item.dashboardSessionId,
-			sessionName: item.sessionName,
-			providerId: item.providerId,
-			workflowId: item.workflowId,
-			updatedAt: item.updatedAt,
-			lastUser: truncate(compactWhitespace(item.lastUser || item.firstUser || ""), 140),
-		}));
-		const error = new Error(`Multiple Pi sessions match ${JSON.stringify(query)}`);
-		(error as Error & { matches?: unknown }).matches = shortlist;
-		throw error;
-	}
-	return matches[0];
+	throw new Error(`No Pi session found with exact ID or path ${JSON.stringify(query)}`);
 }
 
 export async function loadActiveBranch(sessionFile: string): Promise<{ header: { id: string; version?: number; cwd?: string; timestamp?: string }; entries: TranscriptEntry[] }> {
@@ -500,8 +493,8 @@ export async function loadSessionDataForSession(session: SessionSummary): Promis
 	return { session, transcript, events, toolInvocations, turns };
 }
 
-export async function loadSessionData(spec: string, options: SessionSearchOptions = {}): Promise<SessionData> {
-	const session = await resolveSessionSpec(spec, options);
+export async function loadSessionData(sessionIdOrPath: string, options: SessionSearchOptions = {}): Promise<SessionData> {
+	const session = await resolveExactSessionSpec(sessionIdOrPath, options);
 	return loadSessionDataForSession(session);
 }
 

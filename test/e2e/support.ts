@@ -174,7 +174,7 @@ export async function waitFor<T>(label: string, fn: () => Promise<T | undefined>
 
 export async function getManagedSession(ctx: E2EContext, name: string): Promise<any | undefined> {
 	const payload = parseJson(await runCli(ctx, ["sessions", "list", "--folder", ctx.folder, "--json"], { timeoutMs: 30_000 }));
-	return payload.managed?.find((record: any) => record.meshId === name || record.name === name);
+	return payload.sessions?.find((record: any) => record.meshId === name || record.name === name);
 }
 
 export async function waitForManagedSession(ctx: E2EContext, name: string, predicate: (record: any) => boolean, timeoutMs = 60_000): Promise<any> {
@@ -203,8 +203,10 @@ export async function waitForLiveManagedSession(ctx: E2EContext, name: string, t
 	throw new Error(`Timed out waiting for stable live socket for ${name}`);
 }
 
-export async function getTranscript(ctx: E2EContext, name: string, last = 5): Promise<any> {
-	return parseJson(await runCli(ctx, ["transcript", name, "--folder", ctx.folder, "--last", String(last), "--json"], { timeoutMs: 30_000 }));
+export async function getTranscript(ctx: E2EContext, nameOrId: string, last = 5): Promise<any> {
+	const record = await getManagedSession(ctx, nameOrId);
+	const sessionId = record?.meshId || nameOrId;
+	return parseJson(await runCli(ctx, ["transcript", sessionId, "--last", String(last), "--json"], { timeoutMs: 30_000 }));
 }
 
 function assistantText(turn: any): string {

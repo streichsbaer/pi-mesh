@@ -12,7 +12,6 @@ interface RegistryEvent {
 }
 
 export interface SessionSelector {
-	spec?: string;
 	folder?: string;
 	name?: string;
 	labels?: string[];
@@ -66,18 +65,7 @@ export async function listManagedSessions(mesh: MeshPaths): Promise<ManagedSessi
 	return [...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-function recordMatchesSpec(record: ManagedSessionRecord, spec: string): boolean {
-	const normalized = normalizeMeshId(spec);
-	return record.meshId === spec ||
-		record.meshId === normalized ||
-		record.name === spec ||
-		(record.name ? normalizeMeshId(record.name) === normalized : false) ||
-		record.sessionFile === spec ||
-		record.rawSessionId === spec;
-}
-
 export function sessionMatchesSelector(record: ManagedSessionRecord, selector: SessionSelector): boolean {
-	if (selector.spec && !recordMatchesSpec(record, selector.spec)) return false;
 	if (selector.folder && record.folder !== selector.folder) return false;
 	if (selector.name && record.name !== selector.name && normalizeMeshId(record.name || "") !== normalizeMeshId(selector.name)) return false;
 	const labels = normalizeLabels(selector.labels ?? []);
@@ -92,16 +80,8 @@ export function filterManagedSessions(records: ManagedSessionRecord[], selector:
 	return records.filter((record) => sessionMatchesSelector(record, selector));
 }
 
-export async function findManagedSessions(mesh: MeshPaths, selector: SessionSelector): Promise<ManagedSessionRecord[]> {
-	return filterManagedSessions(await listManagedSessions(mesh), selector);
-}
-
 export async function findManagedSessionById(mesh: MeshPaths, meshId: string): Promise<ManagedSessionRecord | undefined> {
 	return (await listManagedSessions(mesh)).find((record) => record.meshId === meshId);
-}
-
-export async function findManagedSession(mesh: MeshPaths, spec: string): Promise<ManagedSessionRecord | undefined> {
-	return (await findManagedSessions(mesh, { spec }))[0];
 }
 
 function sameUnderlyingSession(a: ManagedSessionRecord, b: ManagedSessionRecord): boolean {
@@ -130,16 +110,6 @@ export async function upsertManagedSession(
 
 export async function deleteManagedSession(mesh: MeshPaths, meshId: string): Promise<void> {
 	await appendRegistryEvent(mesh, { type: "delete", meshId, timestamp: new Date().toISOString() });
-}
-
-export async function markManagedSession(
-	mesh: MeshPaths,
-	meshId: string,
-	patch: Partial<ManagedSessionRecord>,
-): Promise<ManagedSessionRecord | undefined> {
-	const current = await findManagedSession(mesh, meshId);
-	if (!current) return undefined;
-	return upsertManagedSession(mesh, { ...current, ...patch });
 }
 
 async function createRuntimeSocketDir(mesh: MeshPaths): Promise<string> {

@@ -131,6 +131,51 @@ describe("sessions CLI", () => {
 		expect(payload.version).toMatch(/^\d+\.\d+\.\d+$/);
 	});
 
+	it("shows contextual help and rejects unknown options", async () => {
+		const home = await makeTempDir("pi-mesh-cli-home-");
+		const groupHelp = await runCli(home, ["sessions", "--help"]);
+		expect(groupHelp.stdout).toContain("pi-mesh sessions");
+		expect(groupHelp.stdout).toContain("search  Search managed sessions");
+		expect(groupHelp.stdout).not.toContain("setup skill");
+
+		const listHelp = await runCli(home, ["sessions", "list", "-h"]);
+		expect(listHelp.stdout).toContain("managed pi-mesh sessions");
+		expect(listHelp.stdout).toContain("ID, name, kind, status, folder, and labels");
+
+		const invalid = await runCli(home, ["sessions", "list", "--include-pi"], { expectFailure: true });
+		expect(invalid.exitCode).toBe(2);
+		expect(invalid.stderr).toContain("Unknown option --include-pi");
+
+		const invalidJson = await runCli(home, ["sessions", "list", "--include-pi", "--json"], { expectFailure: true });
+		expect(JSON.parse(invalidJson.stderr)).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+	}, CLI_TEST_TIMEOUT_MS);
+
+	it("provides help for every command group", async () => {
+		const home = await makeTempDir("pi-mesh-cli-home-");
+		const commands = [
+			[],
+			["setup"],
+			["setup", "skill"],
+			["sessions"],
+			["sessions", "list"],
+			["sessions", "search"],
+			["sessions", "delete"],
+			["models"],
+			["models", "list"],
+			["transcript"],
+			["state"],
+			["spawn"],
+			["run"],
+			["attach"],
+			["send"],
+			["version"],
+		];
+		for (const command of commands) {
+			const result = await runCli(home, [...command, "--help"]);
+			expect(result.stdout, command.join(" ") || "root").toContain("Usage:");
+		}
+	}, CLI_TEST_TIMEOUT_MS);
+
 	it("installs and refreshes the pi-mesh skill in global skill folders", async () => {
 		const home = await makeTempDir("pi-mesh-cli-home-");
 		const agentsSkillFile = path.join(home, ".agents", "skills", "pi-mesh", "SKILL.md");
@@ -159,7 +204,7 @@ describe("sessions CLI", () => {
 		await expect(access(path.join(home, ".agents", "skills", "pi-mesh", "SKILL.md"))).rejects.toMatchObject({ code: "ENOENT" });
 	}, CLI_TEST_TIMEOUT_MS);
 
-	it("keeps unmanaged Pi sessions out of list output unless explicitly requested", async () => {
+	it("keeps unmanaged Pi sessions out of list and default search output", async () => {
 		const home = await makeTempDir("pi-mesh-cli-home-");
 		const folderRoot = await realpath(await makeTempDir("pi-mesh-cli-folder-"));
 		const unmanagedSessionFile = await writePiSession(home, folderRoot);
@@ -167,11 +212,28 @@ describe("sessions CLI", () => {
 		await upsertManagedSession(mesh, managedRecord(folderRoot, path.join(folderRoot, "managed.jsonl")));
 
 		const listed = JSON.parse((await runCli(home, ["sessions", "list", "--folder", folderRoot, "--json"])).stdout);
-		expect(listed.managed.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
-		expect(listed.piSessions).toEqual([]);
+		expect(listed.sessions.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
+		expect(listed).not.toHaveProperty("unmanaged");
 
-		const listedWithPi = JSON.parse((await runCli(home, ["sessions", "list", "--folder", folderRoot, "--include-pi", "--json"])).stdout);
-		expect(listedWithPi.piSessions.map((item: { path: string }) => item.path)).toContain(unmanagedSessionFile);
+		const searched = JSON.parse((await runCli(home, ["sessions", "search", "unmanaged prompt", "--folder", folderRoot, "--json"])).stdout);
+		expect(searched.unmanaged).toEqual([]);
+		expect(searched.includeUnmanaged).toBe(false);
+
+		const searchedWithUnmanaged = JSON.parse((await runCli(home, ["sessions", "search", "unmanaged prompt", "--folder", folderRoot, "--include-unmanaged", "--json"])).stdout);
+		expect(searchedWithUnmanaged.unmanaged.map((item: { path: string }) => item.path)).toContain(unmanagedSessionFile);
+	}, CLI_TEST_TIMEOUT_MS);
+
+	it("requires exact IDs or paths for state and transcript", async () => {
+		const home = await makeTempDir("pi-mesh-cli-home-");
+		const folderRoot = await realpath(await makeTempDir("pi-mesh-cli-folder-"));
+		const unmanagedSessionFile = await writePiSession(home, folderRoot);
+		const rawSessionId = "11111111-1111-4111-8111-111111111111";
+
+		const transcript = JSON.parse((await runCli(home, ["transcript", rawSessionId, "--last", "1", "--json"])).stdout);
+		expect(transcript.session.path).toBe(unmanagedSessionFile);
+
+		const fuzzy = await runCli(home, ["state", "unmanaged prompt"], { expectFailure: true });
+		expect(fuzzy.stderr).toContain("No Pi session found with exact ID or path");
 	}, CLI_TEST_TIMEOUT_MS);
 
 	it("filters central sessions by folder, name, and label", async () => {
@@ -183,10 +245,20 @@ describe("sessions CLI", () => {
 		await upsertManagedSession(mesh, { ...managedRecord(folderB, path.join(folderB, "two.jsonl")), meshId: "other-worker", rawSessionId: "other-raw", labels: ["other"] });
 
 		const byFolder = JSON.parse((await runCli(home, ["sessions", "list", "--folder", folderA, "--json"])).stdout);
-		expect(byFolder.managed.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
+		expect(byFolder.sessions.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
 
 		const byLabel = JSON.parse((await runCli(home, ["sessions", "list", "--label", "dev", "--json"])).stdout);
-		expect(byLabel.managed.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
+		expect(byLabel.sessions.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
+
+		const plain = (await runCli(home, ["sessions", "list", "--label", "dev"])).stdout;
+		expect(plain).toContain("Managed sessions (1)");
+		expect(plain).toContain("managed-worker · managed-worker · sleeping · offline");
+		expect(plain).toContain(`folder: ${folderA}`);
+		expect(plain).toContain("labels: dev");
+		expect(plain).not.toContain("sessionFile:");
+
+		const verbose = (await runCli(home, ["sessions", "list", "--label", "dev", "--verbose"])).stdout;
+		expect(verbose).toContain(`sessionFile: ${path.join(folderA, "one.jsonl")}`);
 	}, CLI_TEST_TIMEOUT_MS);
 
 	it("deletes a managed session from the registry while keeping the session file by default", async () => {
@@ -197,7 +269,7 @@ describe("sessions CLI", () => {
 		const mesh = meshFor(home);
 		await upsertManagedSession(mesh, { ...managedRecord(folderRoot, sessionFile), pid: process.pid });
 
-		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--folder", folderRoot, "--json"]);
+		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--json"]);
 		const payload = JSON.parse(result.stdout);
 
 		expect(payload.ok).toBe(true);
@@ -205,7 +277,7 @@ describe("sessions CLI", () => {
 		expect(payload.deletedFile).toBe(false);
 		await expect(access(sessionFile)).resolves.toBeUndefined();
 		const listed = JSON.parse((await runCli(home, ["sessions", "list", "--folder", folderRoot, "--json"])).stdout);
-		expect(listed.managed).toEqual([]);
+		expect(listed.sessions).toEqual([]);
 	}, CLI_TEST_TIMEOUT_MS);
 
 	it("requires confirmation before deleting the underlying session file", async () => {
@@ -216,12 +288,12 @@ describe("sessions CLI", () => {
 		const mesh = meshFor(home);
 		await upsertManagedSession(mesh, managedRecord(folderRoot, sessionFile));
 
-		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--folder", folderRoot, "--delete-file"], { expectFailure: true });
+		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--delete-file"], { expectFailure: true });
 
 		expect(result.stderr).toContain("--delete-file requires an interactive terminal");
 		await expect(access(sessionFile)).resolves.toBeUndefined();
 		const listed = JSON.parse((await runCli(home, ["sessions", "list", "--folder", folderRoot, "--json"])).stdout);
-		expect(listed.managed.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
+		expect(listed.sessions.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
 	}, CLI_TEST_TIMEOUT_MS);
 
 	it("can delete the underlying session file with force", async () => {
@@ -232,7 +304,7 @@ describe("sessions CLI", () => {
 		const mesh = meshFor(home);
 		await upsertManagedSession(mesh, managedRecord(folderRoot, sessionFile));
 
-		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--folder", folderRoot, "--delete-file", "--force", "--json"]);
+		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--delete-file", "--force", "--json"]);
 		const payload = JSON.parse(result.stdout);
 
 		expect(payload.deletedFile).toBe(true);
@@ -246,12 +318,12 @@ describe("sessions CLI", () => {
 		const mesh = meshFor(home);
 		await upsertManagedSession(mesh, managedRecord(folderRoot, sessionFile));
 
-		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--folder", folderRoot, "--delete-file", "--force", "--json"]);
+		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--delete-file", "--force", "--json"]);
 		const payload = JSON.parse(result.stdout);
 
 		expect(payload.deletedFile).toBe(false);
 		const listed = JSON.parse((await runCli(home, ["sessions", "list", "--folder", folderRoot, "--json"])).stdout);
-		expect(listed.managed).toEqual([]);
+		expect(listed.sessions).toEqual([]);
 	}, CLI_TEST_TIMEOUT_MS);
 
 	it("refuses to delete a live managed session", async () => {
@@ -264,17 +336,17 @@ describe("sessions CLI", () => {
 		const mesh = meshFor(home);
 		await upsertManagedSession(mesh, { ...managedRecord(folderRoot, sessionFile), status: "running", pid: process.pid, socketPath });
 
-		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--folder", folderRoot, "--delete-file", "--force"], { expectFailure: true });
+		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--delete-file", "--force"], { expectFailure: true });
 
 		expect(result.stderr).toContain("already active");
 		expect(result.stderr).toContain("before deleting it");
 		await expect(access(sessionFile)).resolves.toBeUndefined();
 		await expect(access(socketPath)).resolves.toBeUndefined();
 		const listed = JSON.parse((await runCli(home, ["sessions", "list", "--folder", folderRoot, "--json"])).stdout);
-		expect(listed.managed.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
+		expect(listed.sessions.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
 	}, CLI_TEST_TIMEOUT_MS);
 
-	it("refuses force deletion for a live managed session", async () => {
+	it("requires --delete-file when --force is used", async () => {
 		const home = await makeTempDir("pi-mesh-cli-home-");
 		const folderRoot = await realpath(await makeTempDir("pi-mesh-cli-folder-"));
 		const sessionFile = path.join(folderRoot, "managed.jsonl");
@@ -284,14 +356,14 @@ describe("sessions CLI", () => {
 		const mesh = meshFor(home);
 		await upsertManagedSession(mesh, { ...managedRecord(folderRoot, sessionFile), status: "running", pid: process.pid, socketPath });
 
-		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--folder", folderRoot, "--force"], { expectFailure: true });
+		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--force"], { expectFailure: true });
 
-		expect(result.stderr).toContain("already active");
-		expect(result.stderr).toContain("before deleting it");
+		expect(result.exitCode).toBe(2);
+		expect(result.stderr).toContain("--force requires --delete-file");
 		await expect(access(sessionFile)).resolves.toBeUndefined();
 		await expect(access(socketPath)).resolves.toBeUndefined();
 		const listed = JSON.parse((await runCli(home, ["sessions", "list", "--folder", folderRoot, "--json"])).stdout);
-		expect(listed.managed.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
+		expect(listed.sessions.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
 	}, CLI_TEST_TIMEOUT_MS);
 
 	it("refuses to delete an error-status session while its process or socket is still active", async () => {
@@ -304,14 +376,14 @@ describe("sessions CLI", () => {
 		const mesh = meshFor(home);
 		await upsertManagedSession(mesh, { ...managedRecord(folderRoot, sessionFile), status: "error", pid: process.pid, socketPath });
 
-		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--folder", folderRoot, "--delete-file", "--force"], { expectFailure: true });
+		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--delete-file", "--force"], { expectFailure: true });
 
 		expect(result.stderr).toContain("already active");
 		expect(result.stderr).toContain("before deleting it");
 		await expect(access(sessionFile)).resolves.toBeUndefined();
 		await expect(access(socketPath)).resolves.toBeUndefined();
 		const listed = JSON.parse((await runCli(home, ["sessions", "list", "--folder", folderRoot, "--json"])).stdout);
-		expect(listed.managed.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
+		expect(listed.sessions.map((item: ManagedSessionRecord) => item.meshId)).toEqual(["managed-worker"]);
 	}, CLI_TEST_TIMEOUT_MS);
 
 	it("deletes an error-status session after active process and socket evidence are gone", async () => {
@@ -323,13 +395,13 @@ describe("sessions CLI", () => {
 		const mesh = meshFor(home);
 		await upsertManagedSession(mesh, { ...managedRecord(folderRoot, sessionFile), status: "error", pid: undefined, socketPath });
 
-		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--folder", folderRoot, "--delete-file", "--force", "--json"]);
+		const result = await runCli(home, ["sessions", "delete", "managed-worker", "--delete-file", "--force", "--json"]);
 		const payload = JSON.parse(result.stdout);
 
 		expect(payload.deletedFile).toBe(true);
 		await expect(access(sessionFile)).rejects.toMatchObject({ code: "ENOENT" });
 		const listed = JSON.parse((await runCli(home, ["sessions", "list", "--folder", folderRoot, "--json"])).stdout);
-		expect(listed.managed).toEqual([]);
+		expect(listed.sessions).toEqual([]);
 	}, CLI_TEST_TIMEOUT_MS);
 
 	it("waits for in-flight session writes before deleting the registry entry", async () => {
@@ -342,7 +414,7 @@ describe("sessions CLI", () => {
 
 		let deletePromise: Promise<Awaited<ReturnType<typeof runCli>>> | undefined;
 		await withDirectoryLock(lockPathFor(mesh, "managed-worker"), async () => {
-			deletePromise = runCli(home, ["sessions", "delete", "managed-worker", "--folder", folderRoot, "--json"]);
+			deletePromise = runCli(home, ["sessions", "delete", "managed-worker", "--json"]);
 			await sleep(500);
 			await upsertManagedSession(mesh, { ...managedRecord(folderRoot, sessionFile), status: "offline", lastError: "final in-flight write" });
 		});
@@ -350,10 +422,10 @@ describe("sessions CLI", () => {
 		const result = await deletePromise;
 		expect(JSON.parse(result!.stdout).deleted.meshId).toBe("managed-worker");
 		const listed = JSON.parse((await runCli(home, ["sessions", "list", "--folder", folderRoot, "--json"])).stdout);
-		expect(listed.managed).toEqual([]);
+		expect(listed.sessions).toEqual([]);
 	}, CLI_TEST_TIMEOUT_MS);
 
-	it("requires an explicit broadcast when a send selector matches multiple sessions", async () => {
+	it("requires an explicit broadcast for selector-based sends", async () => {
 		const home = await makeTempDir("pi-mesh-cli-home-");
 		const folderA = await realpath(await makeTempDir("pi-mesh-cli-folder-a-"));
 		const folderB = await realpath(await makeTempDir("pi-mesh-cli-folder-b-"));
@@ -361,11 +433,53 @@ describe("sessions CLI", () => {
 		await upsertManagedSession(mesh, managedRecord(folderA, path.join(folderA, "one.jsonl")));
 		await upsertManagedSession(mesh, { ...managedRecord(folderB, path.join(folderB, "two.jsonl")), meshId: "second-worker", rawSessionId: "second-raw" });
 
-		const result = await runCli(home, ["send", "managed-worker", "hello"], { expectFailure: true });
+		const result = await runCli(home, ["send", "--label", "dev", "hello"], { expectFailure: true });
 
-		expect(result.exitCode).not.toBe(0);
-		expect(result.stderr).toContain("Multiple managed sessions match");
-		expect(result.stderr).toContain("--all");
+		expect(result.exitCode).toBe(2);
+		expect(result.stderr).toContain("Selector-based sends require --broadcast");
+	}, CLI_TEST_TIMEOUT_MS);
+
+	it("rejects ambiguous or incomplete broadcast syntax before delivery", async () => {
+		const home = await makeTempDir("pi-mesh-cli-home-");
+
+		const missingSelector = await runCli(home, ["send", "--broadcast", "--message", "report status"], { expectFailure: true });
+		expect(missingSelector.exitCode).toBe(2);
+		expect(missingSelector.stderr).toContain("requires at least one selector");
+
+		const positionalMessage = await runCli(home, ["send", "worker-api", "--label", "dev", "--broadcast"], { expectFailure: true });
+		expect(positionalMessage.exitCode).toBe(2);
+		expect(positionalMessage.stderr).toContain("Broadcast messages must be supplied with --message");
+
+		const missingMessage = await runCli(home, ["send", "--label", "dev", "--broadcast"], { expectFailure: true });
+		expect(missingMessage.exitCode).toBe(2);
+		expect(missingMessage.stderr).toContain("requires --message");
+
+		const emptySelector = await runCli(home, ["send", "--label", " ", "--broadcast", "--message", "report"], { expectFailure: true });
+		expect(emptySelector.exitCode).toBe(2);
+		expect(emptySelector.stderr).toContain("--label requires a non-empty value");
+	}, CLI_TEST_TIMEOUT_MS);
+
+	it("reports the canonical managed ID for alternate managed references", async () => {
+		const home = await makeTempDir("pi-mesh-cli-home-");
+		const folderRoot = await realpath(await makeTempDir("pi-mesh-cli-folder-"));
+		const sessionFile = path.join(folderRoot, "managed.jsonl");
+		const mesh = meshFor(home);
+		await upsertManagedSession(mesh, managedRecord(folderRoot, sessionFile));
+
+		for (const reference of ["managed-raw-session", sessionFile]) {
+			const result = await runCli(home, ["send", reference, "hello"], { expectFailure: true });
+			expect(result.exitCode).toBe(2);
+			expect(result.stderr).toContain("already managed as managed-worker");
+			expect(result.stderr).not.toContain("pi-mesh attach");
+		}
+	}, CLI_TEST_TIMEOUT_MS);
+
+	it("does not treat a literal --json after -- as an output option", async () => {
+		const home = await makeTempDir("pi-mesh-cli-home-");
+		const result = await runCli(home, ["state", "--", "--json"], { expectFailure: true });
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain("No Pi session found with exact ID or path");
+		expect(() => JSON.parse(result.stderr)).toThrow();
 	}, CLI_TEST_TIMEOUT_MS);
 
 	it("checks attach live-session ownership before applying replacement metadata", async () => {
@@ -387,7 +501,7 @@ describe("sessions CLI", () => {
 		const folderRoot = await realpath(await makeTempDir("pi-mesh-cli-folder-"));
 		const unmanagedSessionFile = await writePiSession(home, folderRoot);
 
-		const result = await runCli(home, ["send", unmanagedSessionFile, "hello", "--folder", folderRoot], { expectFailure: true });
+		const result = await runCli(home, ["send", unmanagedSessionFile, "hello"], { expectFailure: true });
 
 		expect(result.exitCode).not.toBe(0);
 		expect(result.stderr).toContain("Session is readable but not managed");

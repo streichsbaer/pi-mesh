@@ -1,4 +1,5 @@
-export type DeliveryMode = "auto" | "prompt" | "steer" | "follow-up";
+export const DELIVERY_MODES = ["auto", "prompt", "steer", "follow-up"] as const;
+export type DeliveryMode = (typeof DELIVERY_MODES)[number];
 
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];

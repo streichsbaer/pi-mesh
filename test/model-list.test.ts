@@ -78,8 +78,8 @@ describe("model list", () => {
 		expect(result.models.every((item) => item.available)).toBe(true);
 	});
 
-	it("includes unavailable known models with --all", async () => {
-		const result = await listModelsFromServices(services(), { cwd: "/tmp/pi-mesh-test", includeAll: true });
+	it("includes unavailable known models when requested", async () => {
+		const result = await listModelsFromServices(services(), { cwd: "/tmp/pi-mesh-test", includeUnauthenticated: true });
 
 		expect(result.models.map((item) => item.ref)).toContain("openrouter/deepseek/deepseek-v4-pro");
 		expect(result.models.find((item) => item.ref === "openrouter/deepseek/deepseek-v4-pro")?.available).toBe(false);
@@ -90,7 +90,7 @@ describe("model list", () => {
 			services({
 				enabledModels: ["deepseek/deepseek-v4-pro", "google/gemini-3.5-flash"],
 			}),
-			{ cwd: "/tmp/pi-mesh-test", includeAll: true },
+			{ cwd: "/tmp/pi-mesh-test", includeUnauthenticated: true },
 		);
 
 		expect(result.models.find((item) => item.ref === "deepseek/deepseek-v4-pro")?.scoped).toBe(true);
@@ -105,7 +105,7 @@ describe("model list", () => {
 				availableRefs: ["openai-codex/gpt-5.4-mini"],
 				enabledModels: ["deepseek/deepseek-v4-pro"],
 			}),
-			{ cwd: "/tmp/pi-mesh-test", includeAll: true },
+			{ cwd: "/tmp/pi-mesh-test", includeUnauthenticated: true },
 		);
 
 		expect(result.models.find((item) => item.ref === "deepseek/deepseek-v4-pro")?.available).toBe(false);
