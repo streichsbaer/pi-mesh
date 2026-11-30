@@ -66,6 +66,12 @@ pi-mesh attach /path/to/session.jsonl --name existing-session
 
 Names and labels are not unique. Discover sessions with filters, then use the returned stable session ID for state, transcript, send, and delete operations. Selector-based sends require `--broadcast --message <text>`. A broadcast issued from a managed session excludes that current session and targets only the other matches; a direct send to the current session is rejected.
 
+Managed IDs belong to individual Pi sessions. In a managed TUI, `/new` and `/fork` register the new session, and `/resume` reuses the destination session's managed ID. The previous session becomes offline and remains readable by its original ID. List sessions again after switching to find the current ID. Switching to a session owned by another TUI is refused. Finish delivered work before switching.
+
+`/import` keeps the source's raw Pi session ID. If that identity is already managed and offline, its managed ID now points to the imported copy; the original file remains on disk. Names and labels stay with that managed ID. Use `/fork` to create a separate session identity.
+
+Pi expands prompt templates in incoming messages. Slash extension commands execute immediately in every delivery mode, including while a turn is active.
+
 ## Programmatic discovery
 
 The supported package API keeps discovery and exact resolution separate:

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 export function homeDir(): string {
 	return os.homedir();
@@ -15,6 +16,11 @@ export function expandHome(value: string): string {
 
 export function piAgentDir(): string {
 	return path.join(homeDir(), ".pi", "agent");
+}
+
+export async function canonicalPath(value: string): Promise<string> {
+	const resolved = path.resolve(value.startsWith("file://") ? fileURLToPath(value) : expandHome(value));
+	return fs.realpath(resolved).catch(() => resolved);
 }
 
 export async function exists(filePath: string): Promise<boolean> {

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,6 +12,7 @@ import {
 	resolveModelScopeWithDiagnostics,
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
+import { resolveRequestedModelSelection } from "../src/model-selection.js";
 
 const tempDirs: string[] = [];
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -46,7 +47,7 @@ describe("Pi SDK contract", () => {
 		expect(typeof SessionManager.open).toBe("function");
 	});
 
-	it("creates cwd-scoped services with the registry/settings methods pi-mesh relies on", async () => {
+	it("creates cwd-scoped services with the model runtime/settings methods pi-mesh relies on", async () => {
 		const { cwd, agentDir } = await tempProject();
 
 		expect(getAgentDir()).toBe(agentDir);
@@ -54,16 +55,33 @@ describe("Pi SDK contract", () => {
 
 		expect(services.cwd).toBe(cwd);
 		expect(Array.isArray(services.diagnostics)).toBe(true);
-		expect(typeof services.modelRegistry.getAll).toBe("function");
-		expect(typeof services.modelRegistry.getAvailable).toBe("function");
-		expect(typeof services.modelRegistry.find).toBe("function");
-		expect(typeof services.modelRegistry.hasConfiguredAuth).toBe("function");
-		expect(typeof services.modelRegistry.getError).toBe("function");
-		expect(Array.isArray(services.modelRegistry.getAll())).toBe(true);
-		expect(Array.isArray(services.modelRegistry.getAvailable())).toBe(true);
+		expect(typeof services.modelRuntime.getModels).toBe("function");
+		expect(typeof services.modelRuntime.getAvailable).toBe("function");
+		expect(typeof services.modelRuntime.getModel).toBe("function");
+		expect(typeof services.modelRuntime.hasConfiguredAuth).toBe("function");
+		expect(typeof services.modelRuntime.settleCredentialWrites).toBe("function");
+		expect(Array.isArray(services.modelRuntime.getModels())).toBe(true);
+		expect(Array.isArray(await services.modelRuntime.getAvailable())).toBe(true);
 		expect(typeof services.settingsManager.getEnabledModels).toBe("function");
 		expect(typeof services.settingsManager.getDefaultProvider).toBe("function");
 		expect(typeof services.settingsManager.getDefaultModel).toBe("function");
 		expect(typeof services.settingsManager.getDefaultThinkingLevel).toBe("function");
+	});
+
+	it("resolves provider-authenticated models and async model scopes through ModelRuntime", async () => {
+		const { cwd, agentDir } = await tempProject();
+		await writeFile(path.join(agentDir, "auth.json"), JSON.stringify({ anthropic: { type: "api_key", key: "test-key-with-no-provider-requests" } }));
+		const services = await createAgentSessionServices({ cwd });
+		try {
+			const runtime = services.modelRuntime;
+			expect(runtime.hasConfiguredAuth("anthropic")).toBe(true);
+			const selection = resolveRequestedModelSelection(runtime, { model: "anthropic/claude-haiku-4-5" });
+			expect(selection.model).toMatchObject({ provider: "anthropic", id: "claude-haiku-4-5" });
+			expect(await runtime.getAvailable()).toContainEqual(selection.model);
+			const scope = await resolveModelScopeWithDiagnostics(["anthropic/*haiku*"], runtime);
+			expect(scope.scopedModels.map((item) => item.model)).toContainEqual(selection.model);
+		} finally {
+			await services.modelRuntime.settleCredentialWrites();
+		}
 	});
 });

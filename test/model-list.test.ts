@@ -50,11 +50,10 @@ function services(options: {
 	const availableModels = allModels.filter((item) => availableRefs.has(`${item.provider}/${item.id}`));
 	return {
 		cwd: "/tmp/pi-mesh-test",
-		diagnostics: [],
-		modelRegistry: {
-			getAll: () => allModels,
-			getAvailable: () => availableModels,
-			getError: () => options.loadError,
+		diagnostics: options.loadError ? [{ type: "warning", message: `errors loading models.json: ${options.loadError}` }] : [],
+		modelRuntime: {
+			getModels: () => allModels,
+			getAvailable: async () => availableModels,
 		},
 		settingsManager: {
 			getEnabledModels: () => options.enabledModels ?? [],
@@ -132,6 +131,7 @@ describe("model list", () => {
 
 		expect(result.diagnostics).toContainEqual({
 			type: "warning",
+			code: "no-match",
 			message: 'No models match pattern "missing-model"',
 			pattern: "missing-model",
 		});

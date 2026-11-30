@@ -16,6 +16,10 @@ function isLiveStatus(status: ManagedSessionRecord["status"]): boolean {
 	return status === "running" || status === "idle" || status === "busy" || status === "starting";
 }
 
+function hasStaleOwner(record: ManagedSessionRecord): boolean {
+	return (isLiveStatus(record.status) || record.pid !== undefined || Boolean(record.socketPath)) && !isProcessAlive(record.pid);
+}
+
 async function activeSessionReason(record: ManagedSessionRecord): Promise<string | undefined> {
 	if (isLiveStatus(record.status)) return `status=${record.status}`;
 	if (record.socketPath && await exists(record.socketPath)) return `socket=${record.socketPath}`;
@@ -37,15 +41,24 @@ export async function refreshStaleManagedSessions(mesh: MeshPaths): Promise<Mana
 	const records = await listManagedSessions(mesh);
 	const refreshed: ManagedSessionRecord[] = [];
 	for (const record of records) {
-		const stale = isLiveStatus(record.status) && (!record.pid || !isProcessAlive(record.pid));
-		if (!stale) {
+		if (!hasStaleOwner(record)) {
 			refreshed.push(record);
 			continue;
 		}
-		if (record.socketPath) await fs.rm(record.socketPath, { force: true }).catch(() => undefined);
-		refreshed.push(await upsertManagedSession(mesh, { ...record, status: "offline", socketPath: undefined, pid: undefined }));
+		const latest = await withDirectoryLock(lockPathFor(mesh, record.meshId), async () => {
+			const current = await findManagedSessionById(mesh, record.meshId);
+			return current ? refreshManagedSession(mesh, current) : undefined;
+		});
+		if (latest) refreshed.push(latest);
 	}
 	return refreshed;
+}
+
+// The caller holds this session's lock while checking and clearing its ownership.
+export async function refreshManagedSession(mesh: MeshPaths, record: ManagedSessionRecord): Promise<ManagedSessionRecord> {
+	if (!hasStaleOwner(record)) return record;
+	if (record.socketPath) await fs.rm(record.socketPath, { force: true }).catch(() => undefined);
+	return upsertManagedSession(mesh, { ...record, status: "offline", socketPath: undefined, pid: undefined });
 }
 
 export async function assertNotAlreadyActive(record: ManagedSessionRecord | undefined, action: string): Promise<void> {
@@ -103,23 +116,4 @@ export async function upsertManagedStatus(
 		next.socketPath = undefined;
 	}
 	return upsertManagedSession(mesh, next);
-}
-
-export async function claimManagedSessionForActivation(
-	mesh: MeshPaths,
-	record: ManagedSessionRecord,
-	patch: Partial<ManagedSessionRecord>,
-	action: string,
-): Promise<ManagedSessionRecord> {
-	return withDirectoryLock(lockPathFor(mesh, record.meshId), async () => {
-		const latest = await findManagedSessionById(mesh, record.meshId);
-		if (!latest) throw new Error(`Session ${record.meshId} was deleted concurrently.`);
-		await assertNotAlreadyActive(latest, action);
-		return upsertManagedSession(mesh, { ...latest, ...patch });
-	});
-}
-
-export function isStaleSocketError(error: unknown): boolean {
-	const code = (error as NodeJS.ErrnoException | undefined)?.code;
-	return code === "ECONNREFUSED" || code === "ENOENT" || code === "EPIPE" || code === "ECONNRESET";
 }

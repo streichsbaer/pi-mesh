@@ -15,13 +15,14 @@ async function socketPath(): Promise<string> {
 
 function fakeSession(options: { streaming?: boolean; promptError?: Error } = {}) {
 	return {
+		sessionId: "test-session",
 		isStreaming: options.streaming ?? false,
 		prompt: vi.fn(async (_message: string) => {
 			if (options.promptError) throw options.promptError;
 		}),
 		steer: vi.fn(async (_message: string) => undefined),
 		followUp: vi.fn(async (_message: string) => undefined),
-		agent: { waitForIdle: vi.fn(async () => undefined) },
+		waitForIdle: vi.fn(async () => undefined),
 	};
 }
 
@@ -34,13 +35,13 @@ function socketOptions(
 		socketPath: socket,
 		getSession: () => session,
 		applyModelSelection: async () => undefined,
-		deliverToSession: async (target: ReturnType<typeof fakeSession>, message: string, delivery: string) => {
-			if (delivery === "prompt" || delivery === "auto") await target.prompt(message);
-			else if (delivery === "steer") await target.steer(message);
-			else if (delivery === "follow-up") await target.followUp(message);
-			else throw new Error(`Unexpected delivery ${delivery}`);
+		deliverToSession: async (target: ReturnType<typeof fakeSession>, message: string, delivery: string, accepted: () => void) => {
+			const pending = delivery === "steer" ? target.steer(message)
+				: delivery === "follow-up" ? target.followUp(message) : target.prompt(message);
+			accepted();
+			await pending;
 		},
-		onStatus,
+		onStatus: (_session: ReturnType<typeof fakeSession>, status: "busy" | "idle" | "error", error?: string) => onStatus?.(status, error),
 	};
 }
 
@@ -68,13 +69,13 @@ describe("live socket", () => {
 		const statuses: string[] = [];
 		const server = await startSessionSocket(socketOptions(socket, session, (status) => statuses.push(status)));
 		try {
-			await sendToLiveSocket(socket, "hello", "prompt");
+			await sendToLiveSocket(socket, "test-session", "hello", "prompt");
 
 			expect(session.prompt).toHaveBeenCalledWith("hello");
-			expect(session.agent.waitForIdle).toHaveBeenCalledTimes(1);
+			expect(session.waitForIdle).toHaveBeenCalledTimes(1);
 			expect(statuses).toEqual(["busy", "idle"]);
 		} finally {
-			await new Promise<void>((resolve) => server.close(() => resolve()));
+			await server.close();
 		}
 	});
 
@@ -91,19 +92,16 @@ describe("live socket", () => {
 				client.once("connect", () => client.write("not json\n"));
 				client.on("data", (chunk) => {
 					buffer += chunk;
-					const newlineIndex = buffer.indexOf("\n");
-					if (newlineIndex === -1) return;
-					client.end();
-					resolve(JSON.parse(buffer.slice(0, newlineIndex)));
 				});
+				client.once("end", () => resolve(JSON.parse(buffer.trim())));
 			});
 			expect(malformedResponse.success).toBe(false);
 			expect(malformedResponse.error).toContain("Unexpected token");
 
-			await sendToLiveSocket(socket, "still alive", "prompt");
+			await sendToLiveSocket(socket, "test-session", "still alive", "prompt");
 			expect(session.prompt).toHaveBeenCalledWith("still alive");
 		} finally {
-			await new Promise<void>((resolve) => server.close(() => resolve()));
+			await server.close();
 		}
 	});
 
@@ -113,13 +111,13 @@ describe("live socket", () => {
 		const statuses: string[] = [];
 		const server = await startSessionSocket(socketOptions(socket, session, (status) => statuses.push(status)));
 		try {
-			await expect(sendToLiveSocket(socket, "change model", "prompt", { thinkingLevel: "high" })).rejects.toThrow(
+			await expect(sendToLiveSocket(socket, "test-session", "change model", "prompt", { thinkingLevel: "high" })).rejects.toThrow(
 				"Cannot change model or thinking level while target session is busy",
 			);
 			expect(session.prompt).not.toHaveBeenCalled();
 			expect(statuses).toEqual([]);
 		} finally {
-			await new Promise<void>((resolve) => server.close(() => resolve()));
+			await server.close();
 		}
 	});
 
@@ -131,7 +129,7 @@ describe("live socket", () => {
 			server.listen(socket, () => resolve());
 		});
 		try {
-			await expect(sendToLiveSocket(socket, "hello", "prompt", undefined, 500)).rejects.toThrow(/Socket (closed before response|request timed out)|EPIPE/);
+			await expect(sendToLiveSocket(socket, "test-session", "hello", "prompt", undefined, 500)).rejects.toThrow(/Socket (closed before response|request timed out)|EPIPE/);
 		} finally {
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 		}
@@ -155,9 +153,9 @@ describe("live socket", () => {
 			},
 		});
 		try {
-			const first = sendToLiveSocket(socket, "one", "prompt");
+			const first = sendToLiveSocket(socket, "test-session", "one", "prompt");
 			await waitFor(() => events.includes("start:one"), "first request to start");
-			const second = sendToLiveSocket(socket, "two", "prompt");
+			const second = sendToLiveSocket(socket, "test-session", "two", "prompt");
 			await sleep(50);
 			expect(events).toEqual(["start:one"]);
 			releaseFirst?.();
@@ -165,7 +163,7 @@ describe("live socket", () => {
 			expect(events).toEqual(["start:one", "end:one", "start:two", "end:two"]);
 		} finally {
 			releaseFirst?.();
-			await new Promise<void>((resolve) => server.close(() => resolve()));
+			await server.close();
 		}
 	});
 
@@ -175,13 +173,39 @@ describe("live socket", () => {
 		const statuses: Array<{ status: string; error?: string }> = [];
 		const server = await startSessionSocket(socketOptions(socket, session, (status, error) => statuses.push({ status, error })));
 		try {
-			await expect(sendToLiveSocket(socket, "hello", "prompt")).rejects.toThrow("provider failed");
+			await expect(sendToLiveSocket(socket, "test-session", "hello", "prompt")).rejects.toThrow("provider failed");
 			expect(statuses).toEqual([
 				{ status: "busy", error: undefined },
 				{ status: "error", error: "provider failed" },
 			]);
 		} finally {
-			await new Promise<void>((resolve) => server.close(() => resolve()));
+			await server.close();
+		}
+	});
+
+	it("delivers steering while a socket-started prompt is still running", async () => {
+		const socket = await socketPath();
+		const session = fakeSession();
+		let finish!: () => void;
+		const running = new Promise<void>((resolve) => { finish = resolve; });
+		session.prompt.mockImplementation(async () => {
+			session.isStreaming = true;
+			await running;
+			session.isStreaming = false;
+		});
+		const server = await startSessionSocket(socketOptions(socket, session));
+		let first: Promise<void> | undefined;
+		let steer: Promise<void> | undefined;
+		try {
+			first = sendToLiveSocket(socket, "test-session", "long task", "prompt");
+			await waitFor(() => session.isStreaming, "prompt to start");
+			steer = sendToLiveSocket(socket, "test-session", "change direction", "steer");
+			await waitFor(() => session.steer.mock.calls.length === 1, "steering during the first turn");
+			expect(session.isStreaming).toBe(true);
+		} finally {
+			finish();
+			await Promise.all([first, steer]);
+			await server.close();
 		}
 	});
 });

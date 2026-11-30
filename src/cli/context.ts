@@ -1,14 +1,12 @@
-import { promises as fs } from "node:fs";
-import path from "node:path";
 import { resolveMesh } from "../mesh.js";
+import { canonicalPath } from "../utils.js";
 import { normalizeLabels, type SessionSelector } from "../registry.js";
 import { DELIVERY_MODES, THINKING_LEVELS, type DeliveryMode, type MeshPaths, type ModelSelection, type ThinkingLevel } from "../types.js";
 import { UsageError } from "./errors.js";
 import { getRequiredString, getString, getStrings, type ParsedArgs } from "./parser.js";
 
 export async function resolveFolder(value: string | undefined): Promise<string> {
-	const folder = path.resolve(value || process.cwd());
-	return fs.realpath(folder).catch(() => folder);
+	return canonicalPath(value || process.cwd());
 }
 
 export function getLabels(args: ParsedArgs): string[] {

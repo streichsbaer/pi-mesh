@@ -33,7 +33,7 @@
 		"prepublishOnly": "npm run clean && npm run ci"
 	},
 	"dependencies": {
-		"@earendil-works/pi-coding-agent": "^0.80.6"
+		"@earendil-works/pi-coding-agent": "1.7.0"
 	},
 	"devDependencies": {
 		"@types/node": "^22.19.0",
