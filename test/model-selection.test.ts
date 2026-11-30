@@ -19,12 +19,12 @@ function model(provider: string, id: string, name = id): TestModel {
 	return { provider, id, name };
 }
 
-function registry(models: TestModel[], authenticated: Array<string> = models.map(formatModelRef)) {
-	const auth = new Set(authenticated);
+function runtime(models: TestModel[], authenticated: Array<string> = models.map(formatModelRef)) {
+	const auth = new Set(authenticated.map((ref) => ref.split("/")[0]));
 	return {
-		getAll: () => models,
-		find: (provider: string, modelId: string) => models.find((item) => item.provider === provider && item.id === modelId),
-		hasConfiguredAuth: (item: TestModel) => auth.has(formatModelRef(item)),
+		getModels: () => models,
+		getModel: (provider: string, modelId: string) => models.find((item) => item.provider === provider && item.id === modelId),
+		hasConfiguredAuth: (provider: string) => auth.has(provider),
 	} as unknown as Parameters<typeof resolveRequestedModelSelection>[0];
 }
 
@@ -38,7 +38,7 @@ const MODELS = [
 
 describe("model selection", () => {
 	it("resolves canonical provider/model references", () => {
-		const resolved = resolveRequestedModelSelection(registry(MODELS), { model: "openai-codex/gpt-5.4-mini" });
+		const resolved = resolveRequestedModelSelection(runtime(MODELS), { model: "openai-codex/gpt-5.4-mini" });
 
 		expect(resolved.model?.provider).toBe("openai-codex");
 		expect(resolved.model?.id).toBe("gpt-5.4-mini");
@@ -47,7 +47,7 @@ describe("model selection", () => {
 	});
 
 	it("resolves provider-scoped fuzzy references", () => {
-		const resolved = resolveRequestedModelSelection(registry(MODELS), {
+		const resolved = resolveRequestedModelSelection(runtime(MODELS), {
 			provider: "openai-codex",
 			model: "mini",
 		});
@@ -79,7 +79,7 @@ describe("model selection", () => {
 			thinkingLevel: "high",
 		});
 
-		const resolved = resolveRequestedModelSelection(registry(MODELS), {
+		const resolved = resolveRequestedModelSelection(runtime(MODELS), {
 			model: "openai-codex/gpt-5.4-mini:high",
 		});
 
@@ -89,7 +89,7 @@ describe("model selection", () => {
 	});
 
 	it("lets explicit --thinking win over model:thinking", () => {
-		const resolved = resolveRequestedModelSelection(registry(MODELS), {
+		const resolved = resolveRequestedModelSelection(runtime(MODELS), {
 			model: "openai-codex/gpt-5.4-mini:high",
 			thinkingLevel: "low",
 		});
@@ -99,7 +99,7 @@ describe("model selection", () => {
 	});
 
 	it("supports Pi's max thinking level", () => {
-		const resolved = resolveRequestedModelSelection(registry(MODELS), {
+		const resolved = resolveRequestedModelSelection(runtime(MODELS), {
 			model: "openai-codex/gpt-5.4-mini:max",
 		});
 
@@ -109,27 +109,27 @@ describe("model selection", () => {
 
 	it("rejects invalid thinking levels", () => {
 		expect(() =>
-			resolveRequestedModelSelection(registry(MODELS), {
+			resolveRequestedModelSelection(runtime(MODELS), {
 				thinkingLevel: "turbo" as never,
 			}),
 		).toThrow('Invalid --thinking "turbo"');
 	});
 
 	it("uses Pi CLI fuzzy model resolution", () => {
-		const resolved = resolveRequestedModelSelection(registry(MODELS), { model: "mini" });
+		const resolved = resolveRequestedModelSelection(runtime(MODELS), { model: "mini" });
 
 		expect(resolved.model?.provider).toBe("openrouter");
 		expect(resolved.model?.id).toBe("openai/gpt-5.4-mini");
 	});
 
 	it("rejects unresolved bare model references", () => {
-		expect(() => resolveRequestedModelSelection(registry(MODELS), { model: "definitely-missing" }))
+		expect(() => resolveRequestedModelSelection(runtime(MODELS), { model: "definitely-missing" }))
 			.toThrow('Model "definitely-missing" not found');
 	});
 
 	it("returns Pi warnings for custom model ids", () => {
 		const resolved = resolveRequestedModelSelection(
-			registry(MODELS, [...MODELS.map(formatModelRef), "openai-codex/custom-preview"]),
+			runtime(MODELS, [...MODELS.map(formatModelRef), "openai-codex/custom-preview"]),
 			{ provider: "openai-codex", model: "custom-preview" },
 		);
 
@@ -139,7 +139,7 @@ describe("model selection", () => {
 
 	it("rejects unauthenticated selected models", () => {
 		expect(() =>
-			resolveRequestedModelSelection(registry(MODELS, ["openai-codex/gpt-5.4"]), {
+			resolveRequestedModelSelection(runtime(MODELS, ["deepseek/deepseek-v4-pro"]), {
 				model: "openai-codex/gpt-5.4-mini",
 			}),
 		).toThrow("No API key/auth configured for openai-codex/gpt-5.4-mini");
@@ -147,7 +147,7 @@ describe("model selection", () => {
 
 	it("does not restore synthetic off thinking without a persisted thinking entry", () => {
 		const resolved = resolveSessionModelSelection(
-			registry(MODELS),
+			runtime(MODELS),
 			{ messages: [], model: null, thinkingLevel: "off", hasThinkingEntry: false },
 			undefined,
 		);
@@ -157,7 +157,7 @@ describe("model selection", () => {
 
 	it("restores persisted thinking entries", () => {
 		const resolved = resolveSessionModelSelection(
-			registry(MODELS),
+			runtime(MODELS),
 			{ messages: [{ role: "user" }], model: null, thinkingLevel: "high", hasThinkingEntry: true },
 			undefined,
 		);
@@ -167,7 +167,7 @@ describe("model selection", () => {
 
 	it("restores persisted models only when auth is configured", () => {
 		const authenticated = resolveSessionModelSelection(
-			registry(MODELS),
+			runtime(MODELS),
 			{
 				messages: [{ role: "user" }],
 				model: { provider: "openai-codex", modelId: "gpt-5.4-mini" },
@@ -180,7 +180,7 @@ describe("model selection", () => {
 		expect(authenticated.model?.id).toBe("gpt-5.4-mini");
 
 		const unauthenticated = resolveSessionModelSelection(
-			registry(MODELS, []),
+			runtime(MODELS, []),
 			{
 				messages: [{ role: "user" }],
 				model: { provider: "openai-codex", modelId: "gpt-5.4-mini" },

@@ -157,6 +157,10 @@ pi-mesh attach <raw-session-id-or-jsonl-path> --name old-session
 
 Use unmanaged search to find a raw session ID before attaching. Ask the user to close the original Pi process first. `run` reuses a matching managed session by name/folder/label unless `--new` is passed.
 
+After a TUI uses `/new`, `/fork`, or `/resume`, re-list managed sessions before sending more work. Each managed ID stays with its Pi session; the TUI may now be serving a different ID.
+
+`/import` retains the source's raw Pi session ID. Importing an offline managed session moves its existing managed ID to the copied file and leaves the original file on disk. Re-list after imports too; use `/fork` for a separate identity.
+
 ## Delete managed sessions
 
 Deletion must be explicitly requested and uses an exact managed ID:

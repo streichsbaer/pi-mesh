@@ -1,88 +1,19 @@
-import { promises as fs } from "node:fs";
 import { getCurrentManagedSessionId } from "../../current-session.js";
-import { exists } from "../../utils.js";
 import { resolveExactSessionSpec } from "../../pi-session-parser.js";
-import { filterManagedSessions, lockPathFor, upsertManagedSession } from "../../registry.js";
-import { withDirectoryLock } from "../../lock.js";
-import { mergeModelSelection } from "../../model-selection-input.js";
-import type { DeliveryMode, ManagedSessionRecord, MeshPaths, ModelSelection } from "../../types.js";
+import { filterManagedSessions } from "../../registry.js";
+import type { ManagedSessionRecord } from "../../types.js";
 import {
 	getDelivery,
 	getMesh,
 	getModelSelection,
 	getSessionSelector,
 	hasSessionSelectors,
-	validateCliModelSelection,
 } from "../context.js";
+import { deliverToManagedSession } from "../delivery.js";
 import { commandUsage } from "../contract.js";
 import { SessionNotFoundError, UsageError } from "../errors.js";
-import { findManagedById, findManagedByReference, isStaleSocketError, refreshStaleManagedSessions } from "../managed.js";
+import { findManagedById, findManagedByReference, refreshStaleManagedSessions } from "../managed.js";
 import { getBool, getString, type ParsedArgs } from "../parser.js";
-
-async function deliverToManagedSession(
-	mesh: MeshPaths,
-	managed: ManagedSessionRecord,
-	message: string,
-	delivery: DeliveryMode,
-	rawModelSelection: ModelSelection | undefined,
-	stream: boolean,
-): Promise<{ delivery: "live" | "wake"; session: ManagedSessionRecord }> {
-	const sessionFileExists = await exists(managed.sessionFile);
-	const pendingModelSelection = !sessionFileExists ? managed.pendingModelSelection : undefined;
-	const usingPendingModelSelection = Boolean(pendingModelSelection);
-	const modelSelection = await validateCliModelSelection(managed.folder, mergeModelSelection(pendingModelSelection, rawModelSelection));
-	const socket = managed.socketPath;
-	if (socket && (await exists(socket))) {
-		const { sendToLiveSocket } = await import("../../pi-runner.js");
-		try {
-			await sendToLiveSocket(socket, message, delivery, modelSelection);
-			if (usingPendingModelSelection) managed = await upsertManagedSession(mesh, { ...managed, pendingModelSelection: undefined });
-			return { delivery: "live", session: managed };
-		} catch (error) {
-			if (!isStaleSocketError(error)) throw error;
-			await fs.rm(socket, { force: true }).catch(() => undefined);
-			managed = await upsertManagedSession(mesh, {
-				...managed,
-				status: "offline",
-				socketPath: undefined,
-				pid: undefined,
-				lastError: undefined,
-			});
-		}
-	}
-
-	let response: { delivery: "live" | "wake"; session: ManagedSessionRecord } | undefined;
-	await withDirectoryLock(lockPathFor(mesh, managed.meshId), async () => {
-		const { runHeadlessTurn } = await import("../../pi-runner.js");
-		await upsertManagedSession(mesh, { ...managed, status: "busy", lastError: undefined });
-		try {
-			const result = await runHeadlessTurn({
-				cwd: managed.folder,
-				meshId: managed.meshId,
-				sessionFile: managed.sessionFile,
-				message,
-				delivery: "prompt",
-				stream,
-				modelSelection,
-			});
-			const next = await upsertManagedSession(mesh, {
-				...managed,
-				sessionFile: result.sessionFile || managed.sessionFile,
-				rawSessionId: result.rawSessionId,
-				status: "offline",
-				pid: undefined,
-				socketPath: undefined,
-				lastError: undefined,
-				pendingModelSelection: undefined,
-			});
-			response = { delivery: "wake", session: next };
-		} catch (error) {
-			await upsertManagedSession(mesh, { ...managed, status: "error", lastError: error instanceof Error ? error.message : String(error) });
-			throw error;
-		}
-	});
-	return response!;
-}
 
 export async function cmdSend(parsed: ParsedArgs): Promise<void> {
 	const usage = commandUsage(["send"]);
@@ -146,7 +77,7 @@ export async function cmdSend(parsed: ParsedArgs): Promise<void> {
 
 	const results = [];
 	for (const managed of matches) {
-		results.push(await deliverToManagedSession(mesh, managed, message, getDelivery(parsed), rawModelSelection, getBool(parsed, "stream")));
+		results.push(await deliverToManagedSession(mesh, managed.meshId, message, getDelivery(parsed), rawModelSelection, getBool(parsed, "stream")));
 	}
 	if (getBool(parsed, "json")) {
 		console.log(JSON.stringify({

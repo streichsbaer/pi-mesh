@@ -5,9 +5,9 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { ThinkingLevel } from "./types.js";
 
-type PiModel = ReturnType<AgentSessionServices["modelRegistry"]["getAll"]>[number];
+type PiModel = ReturnType<AgentSessionServices["modelRuntime"]["getModels"]>[number];
 
-export type ModelListServices = Pick<AgentSessionServices, "cwd" | "diagnostics" | "modelRegistry" | "settingsManager">;
+export type ModelListServices = Pick<AgentSessionServices, "cwd" | "diagnostics" | "modelRuntime" | "settingsManager">;
 
 export interface ListModelsOptions {
 	cwd: string;
@@ -64,8 +64,8 @@ function matchesSearch(model: ListedModel, search: string | undefined): boolean 
 }
 
 export async function listModelsFromServices(services: ModelListServices, options: ListModelsOptions): Promise<ModelListResult> {
-	const allModels = services.modelRegistry.getAll();
-	const availableModels = services.modelRegistry.getAvailable();
+	const allModels = services.modelRuntime.getModels();
+	const availableModels = await services.modelRuntime.getAvailable();
 	const availableKeys = new Set(availableModels.map((model) => modelKey({ provider: model.provider, model: model.id })));
 	const enabledModelPatterns = services.settingsManager.getEnabledModels() ?? [];
 	const defaultProvider = services.settingsManager.getDefaultProvider();
@@ -75,7 +75,7 @@ export async function listModelsFromServices(services: ModelListServices, option
 
 	const diagnostics = [...services.diagnostics];
 	for (const pattern of enabledModelPatterns) {
-		const resolved = await resolveModelScopeWithDiagnostics([pattern], services.modelRegistry);
+		const resolved = await resolveModelScopeWithDiagnostics([pattern], services.modelRuntime);
 		diagnostics.push(...resolved.diagnostics);
 		for (const { model } of resolved.scopedModels) {
 			const key = modelKey({ provider: model.provider, model: model.id });
@@ -107,8 +107,6 @@ export async function listModelsFromServices(services: ModelListServices, option
 		.filter((model) => matchesSearch(model, options.search))
 		.sort((a, b) => a.provider.localeCompare(b.provider) || a.model.localeCompare(b.model));
 
-	const loadError = services.modelRegistry.getError();
-	if (loadError) diagnostics.push({ type: "warning", message: `errors loading models.json: ${loadError}` });
 	if (options.scopedOnly && enabledModelPatterns.length === 0) {
 		diagnostics.push({ type: "info", message: "No Pi enabledModels patterns are configured for this folder." });
 	}
@@ -129,7 +127,12 @@ export async function listModelsFromServices(services: ModelListServices, option
 }
 
 export async function listModels(options: ListModelsOptions): Promise<ModelListResult> {
-	return listModelsFromServices(await createAgentSessionServices({ cwd: options.cwd }), options);
+	const services = await createAgentSessionServices({ cwd: options.cwd });
+	try {
+		return await listModelsFromServices(services, options);
+	} finally {
+		await services.modelRuntime.settleCredentialWrites();
+	}
 }
 
 function formatTokenCount(count: number): string {

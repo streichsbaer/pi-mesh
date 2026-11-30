@@ -4,10 +4,14 @@ export function getCurrentManagedSessionId(): string | undefined {
 	return process.env[CURRENT_MANAGED_SESSION_ENV]?.trim() || undefined;
 }
 
+export function setCurrentManagedSessionId(meshId: string | undefined): void {
+	if (meshId === undefined) delete process.env[CURRENT_MANAGED_SESSION_ENV];
+	else process.env[CURRENT_MANAGED_SESSION_ENV] = meshId;
+}
+
 export async function withCurrentManagedSession<T>(meshId: string | undefined, callback: () => Promise<T>): Promise<T> {
-	if (!meshId) return callback();
 	const previous = process.env[CURRENT_MANAGED_SESSION_ENV];
-	process.env[CURRENT_MANAGED_SESSION_ENV] = meshId;
+	setCurrentManagedSessionId(meshId);
 	try {
 		return await callback();
 	} finally {

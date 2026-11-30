@@ -12,6 +12,7 @@ import type {
 	Turn,
 } from "./types.js";
 import {
+	canonicalPath,
 	compactWhitespace,
 	exists,
 	formatTimestamp,
@@ -200,11 +201,6 @@ async function findSessionFilesByRawId(rawSessionId: string, sessionRoot = DEFAU
 		.filter((item) => item.stat?.isFile())
 		.sort((a, b) => (b.stat?.mtimeMs || 0) - (a.stat?.mtimeMs || 0))
 		.map((item) => item.file);
-}
-
-async function canonicalPath(value: string): Promise<string> {
-	const resolved = path.resolve(value);
-	return fs.realpath(resolved).catch(() => resolved);
 }
 
 export async function searchSessions(options: SessionSearchOptions = {}): Promise<SessionSummary[]> {

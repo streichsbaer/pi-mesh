@@ -5,8 +5,8 @@ import { isThinkingLevel } from "./model-selection-input.js";
 export { isThinkingLevel, mergeModelSelection, splitModelThinking } from "./model-selection-input.js";
 
 type AgentSessionInstance = Awaited<ReturnType<typeof createAgentSession>>["session"];
-type ModelRegistry = AgentSessionInstance["modelRegistry"];
-type PiModel = ReturnType<ModelRegistry["getAll"]>[number];
+type ModelRuntime = AgentSessionInstance["modelRuntime"];
+type PiModel = ReturnType<ModelRuntime["getModels"]>[number];
 
 export interface SessionContextSnapshot {
 	messages: unknown[];
@@ -35,7 +35,7 @@ export function modelMatches(model: { provider: string; id: string } | undefined
 	return model?.provider === other.provider && model.id === other.id;
 }
 
-export function resolveRequestedModelSelection(modelRegistry: ModelRegistry, selection: ModelSelection | undefined): ResolvedModelSelection {
+export function resolveRequestedModelSelection(modelRuntime: ModelRuntime, selection: ModelSelection | undefined): ResolvedModelSelection {
 	const provider = selection?.provider?.trim();
 	const modelInput = selection?.model?.trim();
 	if (provider && !modelInput) throw new Error("--provider requires --model.");
@@ -56,11 +56,11 @@ export function resolveRequestedModelSelection(modelRegistry: ModelRegistry, sel
 		cliProvider: provider,
 		cliModel: modelInput,
 		cliThinking: requestedThinking,
-		modelRegistry,
+		modelRuntime,
 	});
 	if (resolved.error) throw new Error(resolved.error);
 	if (!resolved.model) throw new Error("--model requires a non-empty value.");
-	if (!modelRegistry.hasConfiguredAuth(resolved.model)) {
+	if (!modelRuntime.hasConfiguredAuth(resolved.model.provider)) {
 		throw new Error(`No API key/auth configured for ${formatModelRef(resolved.model)}.`);
 	}
 
@@ -83,19 +83,19 @@ export function getSessionContextSnapshot(sessionManager: SessionManager): Sessi
 	};
 }
 
-export function restoreModelFromSession(modelRegistry: ModelRegistry, snapshot: SessionContextSnapshot): PiModel | undefined {
+export function restoreModelFromSession(modelRuntime: ModelRuntime, snapshot: SessionContextSnapshot): PiModel | undefined {
 	if (!snapshot.model) return undefined;
-	const model = modelRegistry.find(snapshot.model.provider, snapshot.model.modelId);
-	return model && modelRegistry.hasConfiguredAuth(model) ? model : undefined;
+	const model = modelRuntime.getModel(snapshot.model.provider, snapshot.model.modelId);
+	return model && modelRuntime.hasConfiguredAuth(model.provider) ? model : undefined;
 }
 
 export function resolveSessionModelSelection(
-	modelRegistry: ModelRegistry,
+	modelRuntime: ModelRuntime,
 	snapshot: SessionContextSnapshot,
 	selection: ModelSelection | undefined,
 ): ResolvedModelSelection {
-	const resolved = resolveRequestedModelSelection(modelRegistry, selection);
-	if (!resolved.model && !resolved.explicitModel) resolved.model = restoreModelFromSession(modelRegistry, snapshot);
+	const resolved = resolveRequestedModelSelection(modelRuntime, selection);
+	if (!resolved.model && !resolved.explicitModel) resolved.model = restoreModelFromSession(modelRuntime, snapshot);
 	if (!resolved.thinkingLevel && !resolved.explicitThinking && snapshot.hasThinkingEntry && isThinkingLevel(snapshot.thinkingLevel)) {
 		resolved.thinkingLevel = snapshot.thinkingLevel;
 	}

@@ -31,6 +31,8 @@ Use the real E2E suites below for credentialed mutation tests. They copy authent
 
 ## Checks
 
+pi-mesh targets Pi SDK `1.7.0` and uses its `ModelRuntime` APIs. The dependency is pinned to the exact version verified by the contract and integration tests. Upgrade to new Pi versions by updating the integration and running the full checks; Pi has shipped breaking SDK changes within a patch series.
+
 Use the full local CI command before publishing changes:
 
 ```bash
